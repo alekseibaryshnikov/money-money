@@ -11,6 +11,7 @@ import (
 
 	"github.com/alekseibaryshnikov/money-money/internal/account"
 	"github.com/alekseibaryshnikov/money-money/internal/httpapi/gen"
+	"github.com/alekseibaryshnikov/money-money/internal/ledger"
 )
 
 // Pinger reports whether a dependency (the database) is reachable and ready.
@@ -23,6 +24,7 @@ type Deps struct {
 	Log      *slog.Logger
 	DB       Pinger
 	Accounts *account.Service
+	Ledger   *ledger.Service
 }
 
 // Server implements gen.StrictServerInterface. Errors returned by its methods are turned
@@ -31,13 +33,14 @@ type Server struct {
 	log      *slog.Logger
 	db       Pinger
 	accounts *account.Service
+	ledger   *ledger.Service
 }
 
 var _ gen.StrictServerInterface = (*Server)(nil)
 
 // NewHandler builds the root HTTP handler.
 func NewHandler(d Deps) http.Handler {
-	s := &Server{log: d.Log, db: d.DB, accounts: d.Accounts}
+	s := &Server{log: d.Log, db: d.DB, accounts: d.Accounts, ledger: d.Ledger}
 
 	api := gen.NewStrictHandlerWithOptions(s, nil, gen.StrictHTTPServerOptions{
 		RequestErrorHandlerFunc:  writeBadRequest(d.Log),
@@ -69,15 +72,6 @@ func (s *Server) Readyz(ctx context.Context, _ gen.ReadyzRequestObject) (gen.Rea
 // Endpoints below arrive in later phases (see docs/05-implementation-plan.md).
 
 func (s *Server) ListAccountEntries(context.Context, gen.ListAccountEntriesRequestObject) (gen.ListAccountEntriesResponseObject, error) {
-	return nil, errNotImplemented
-}
-func (s *Server) CreateDeposit(context.Context, gen.CreateDepositRequestObject) (gen.CreateDepositResponseObject, error) {
-	return nil, errNotImplemented
-}
-func (s *Server) CreateWithdrawal(context.Context, gen.CreateWithdrawalRequestObject) (gen.CreateWithdrawalResponseObject, error) {
-	return nil, errNotImplemented
-}
-func (s *Server) CreateTransfer(context.Context, gen.CreateTransferRequestObject) (gen.CreateTransferResponseObject, error) {
 	return nil, errNotImplemented
 }
 func (s *Server) ListTransfers(context.Context, gen.ListTransfersRequestObject) (gen.ListTransfersResponseObject, error) {

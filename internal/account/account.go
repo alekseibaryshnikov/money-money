@@ -111,6 +111,9 @@ func (validationError) Unwrap() error   { return ErrValidation }
 
 func validation(msg string) error { return validationError{msg} }
 
+// Invalid builds an error that matches ErrValidation, for other packages' input checks.
+func Invalid(msg string) error { return validationError{msg} }
+
 func checkText(field string, s *string) error {
 	if s != nil && utf8.RuneCountInString(*s) > MaxTextLength {
 		return validation(field + " is longer than 128 characters")

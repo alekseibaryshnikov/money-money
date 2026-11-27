@@ -196,16 +196,25 @@ POST /v1/transfers   (Idempotency-Key: k)
  3. BEGIN (READ COMMITTED)
  4.   INSERT INTO idempotency_keys (key, …) … ← placeholder row.
         A concurrent request with the same key blocks here on the PK until we finish,
-        then gets a unique violation → goes back to step 1 and replays our result.
- 5.   SELECT … FROM accounts WHERE id = ANY($customer_ids) ORDER BY id FOR UPDATE.
-        Locks taken in a global order (by id) ⇒ no lock-order deadlocks.
+        then sees the conflict (INSERT … ON CONFLICT DO NOTHING affects 0 rows) → reads our
+        stored response and replays it.
+ 5.   One `SELECT … WHERE id = $1 FOR UPDATE` per customer account, issued in ascending id
+        order (one statement each, because a multi-row SELECT … FOR UPDATE does not promise
+        its lock order). A global order ⇒ no lock-order deadlocks. Verified by mutation:
+        removing the ordering makes the opposite-direction test fail with 40P01.
         System accounts are NOT locked (see 5.3).
  6.   Re-check under lock: status = active, currencies unchanged, balance ≥ amount.
-        Business rejection (insufficient funds, frozen, …) → store the 422 response in the
-        idempotency row and COMMIT (no entries). Retrying the same key returns the same 422.
+        Business rejection that depends on state (insufficient funds, account not active) →
+        store the rejection in the idempotency row and COMMIT (no entries). Retrying the same
+        key returns the same 422; a new attempt under new conditions needs a new key.
+        Errors that depend only on the request or on immutable account properties (invalid
+        amount, same account, currency mismatch, unknown account) are NOT stored: the
+        transaction rolls back and the key stays free.
  7.   INSERT transfers; INSERT entries (2 or 4 legs);
-      UPDATE accounts SET balance = balance + Δ, version = version + 1 … RETURNING balance
-        (balance_after written to entries).
+      UPDATE accounts SET balance = balance + Δ, updated_at = now() … RETURNING balance
+        (balance_after written to entries). `version` is NOT bumped: it counts changes to
+        label / owner_ref / status, so a transfer never makes a client's PATCH fail with
+        a stale If-Match.
  8.   UPDATE idempotency_keys SET response_code = 201, response_body = …, transfer_id = …
  9. COMMIT
 10. On SQLSTATE 40P01 (deadlock) / 40001 (serialization): roll back, retry from step 3
@@ -324,8 +333,9 @@ Every error response uses one JSON shape (RFC 9457 Problem Details):
 | `validation_failed`, `invalid_amount`, `unsupported_currency` | 400 |
 | `account_not_found` | 404 |
 | `idempotency_key_reused`, `version_conflict`, `account_not_empty` | 409 |
-| `insufficient_funds`, `account_not_active`, `amount_too_small`, `same_account` | 422 |
+| `insufficient_funds`, `account_not_active`, `amount_too_small`, `same_account`, `currency_mismatch` | 422 |
 | `fx_rate_unavailable` | 503 |
+| `not_implemented` | 501 (endpoints of later phases, and cross-currency transfers until phase 4) |
 
 ## 9. Observability and operations
 

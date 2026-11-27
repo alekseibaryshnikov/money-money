@@ -17,6 +17,7 @@ import (
 
 	"github.com/alekseibaryshnikov/money-money/internal/account"
 	"github.com/alekseibaryshnikov/money-money/internal/httpapi"
+	"github.com/alekseibaryshnikov/money-money/internal/ledger"
 	"github.com/alekseibaryshnikov/money-money/internal/store/postgres"
 	"github.com/alekseibaryshnikov/money-money/internal/testutil"
 	"github.com/alekseibaryshnikov/money-money/migrations"
@@ -39,6 +40,7 @@ func newEnv(t *testing.T) *env {
 		Log:      slog.New(slog.NewTextHandler(io.Discard, nil)),
 		DB:       db,
 		Accounts: account.NewService(db.Accounts()),
+		Ledger:   ledger.NewService(db.Ledger(), db.Accounts()),
 	})
 	srv := httptest.NewServer(h)
 	t.Cleanup(srv.Close)
@@ -457,9 +459,6 @@ func TestCurrencies(t *testing.T) {
 
 func TestLaterPhaseEndpointsReturn501(t *testing.T) {
 	e := newEnv(t)
-	e.do("POST", "/v1/transfers", map[string]any{
-		"source_account_id": "00000000-0000-7000-8000-000000000001",
-		"dest_account_id":   "00000000-0000-7000-8000-000000000002",
-		"amount":            "1.00", "currency": "USD",
-	}, "Idempotency-Key", "k").wantStatus(t, 501)
+	e.do("GET", "/v1/fx/rates?base=USD&quote=EUR", nil).wantProblem(t, 501, "not_implemented")
+	e.do("GET", "/v1/transfers", nil).wantProblem(t, 501, "not_implemented")
 }

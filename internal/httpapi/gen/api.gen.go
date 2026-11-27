@@ -62,12 +62,14 @@ const (
 	AccountNotEmpty         ProblemCode = "account_not_empty"
 	AccountNotFound         ProblemCode = "account_not_found"
 	AmountTooSmall          ProblemCode = "amount_too_small"
+	CurrencyMismatch        ProblemCode = "currency_mismatch"
 	FxRateUnavailable       ProblemCode = "fx_rate_unavailable"
 	IdempotencyKeyReused    ProblemCode = "idempotency_key_reused"
 	InsufficientFunds       ProblemCode = "insufficient_funds"
 	InternalError           ProblemCode = "internal_error"
 	InvalidAmount           ProblemCode = "invalid_amount"
 	InvalidStatusTransition ProblemCode = "invalid_status_transition"
+	NotImplemented          ProblemCode = "not_implemented"
 	SameAccount             ProblemCode = "same_account"
 	UnsupportedCurrency     ProblemCode = "unsupported_currency"
 	ValidationFailed        ProblemCode = "validation_failed"
@@ -85,6 +87,8 @@ func (e ProblemCode) Valid() bool {
 		return true
 	case AmountTooSmall:
 		return true
+	case CurrencyMismatch:
+		return true
 	case FxRateUnavailable:
 		return true
 	case IdempotencyKeyReused:
@@ -96,6 +100,8 @@ func (e ProblemCode) Valid() bool {
 	case InvalidAmount:
 		return true
 	case InvalidStatusTransition:
+		return true
+	case NotImplemented:
 		return true
 	case SameAccount:
 		return true

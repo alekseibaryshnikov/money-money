@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"path/filepath"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -78,6 +79,15 @@ func start(ctx context.Context) (string, error) {
 	if u := os.Getenv("TEST_DATABASE_URL"); u != "" {
 		return u, nil
 	}
+	// `go test ./...` runs several test binaries at once and each starts a container. On
+	// Windows, simultaneous Docker provider initialisation fails for the losers, so only one
+	// process may start its container at a time. The container keeps running afterwards.
+	unlock, err := lockStartup(ctx)
+	if err != nil {
+		return "", err
+	}
+	defer unlock()
+
 	c, err := tcpostgres.Run(ctx, "postgres:17-alpine",
 		tcpostgres.WithDatabase("postgres"),
 		tcpostgres.WithUsername("test"),
@@ -91,4 +101,31 @@ func start(ctx context.Context) (string, error) {
 	}
 	container = c
 	return c.ConnectionString(ctx, "sslmode=disable")
+}
+
+// lockStartup is a cross-process mutex built on exclusive file creation. A lock file older
+// than staleAfter belongs to a crashed process and is taken over.
+func lockStartup(ctx context.Context) (unlock func(), err error) {
+	const staleAfter = 3 * time.Minute
+	path := filepath.Join(os.TempDir(), "money-money-testcontainers.lock")
+	deadline := time.Now().Add(4 * time.Minute)
+	for {
+		f, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+		if err == nil {
+			_ = f.Close()
+			return func() { _ = os.Remove(path) }, nil
+		}
+		if st, statErr := os.Stat(path); statErr == nil && time.Since(st.ModTime()) > staleAfter {
+			_ = os.Remove(path)
+			continue
+		}
+		if time.Now().After(deadline) {
+			return nil, fmt.Errorf("timed out waiting for %s", path)
+		}
+		select {
+		case <-time.After(100 * time.Millisecond):
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+	}
 }

@@ -9,6 +9,8 @@ import (
 	"github.com/alekseibaryshnikov/money-money/internal/account"
 	"github.com/alekseibaryshnikov/money-money/internal/httpapi/gen"
 	"github.com/alekseibaryshnikov/money-money/internal/idempotency"
+	"github.com/alekseibaryshnikov/money-money/internal/ledger"
+	"github.com/alekseibaryshnikov/money-money/internal/money"
 )
 
 const errorTypeBase = "https://money-money/errors/"
@@ -27,17 +29,22 @@ func badRequest(detail string) error {
 	return &problem{http.StatusBadRequest, gen.ValidationFailed, "Validation failed", detail}
 }
 
-var errNotImplemented = &problem{http.StatusNotImplemented, gen.InternalError, "Not implemented", "this endpoint is planned for a later phase"}
+var errNotImplemented = &problem{http.StatusNotImplemented, gen.NotImplemented, "Not implemented", "this endpoint is planned for a later phase"}
 
 // classify maps any error to a problem. Unknown errors become an opaque 500: their text is
 // logged, never sent to the client.
 func classify(err error) *problem {
 	var p *problem
+	var rej *ledger.Rejection
 	switch {
 	case errors.As(err, &p):
 		return p
 	case errors.Is(err, account.ErrNotFound):
-		return &problem{http.StatusNotFound, gen.AccountNotFound, "Account not found", ""}
+		detail := ""
+		if err != account.ErrNotFound { // wrapped: says which account
+			detail = err.Error()
+		}
+		return &problem{http.StatusNotFound, gen.AccountNotFound, "Account not found", detail}
 	case errors.Is(err, account.ErrVersionConflict):
 		return &problem{http.StatusConflict, gen.VersionConflict, "Version conflict", "the account was modified; reload it and retry"}
 	case errors.Is(err, account.ErrNotEmpty):
@@ -48,6 +55,16 @@ func classify(err error) *problem {
 		return &problem{http.StatusUnprocessableEntity, gen.AccountNotActive, "Account not active", "a closed account cannot be modified"}
 	case errors.Is(err, account.ErrUnsupportedCurrency):
 		return &problem{http.StatusBadRequest, gen.UnsupportedCurrency, "Unsupported currency", err.Error()}
+	case errors.As(err, &rej):
+		return rejectionProblem(rej)
+	case errors.Is(err, ledger.ErrSameAccount):
+		return &problem{http.StatusUnprocessableEntity, gen.SameAccount, "Same account", err.Error()}
+	case errors.Is(err, ledger.ErrCurrencyMismatch):
+		return &problem{http.StatusUnprocessableEntity, gen.CurrencyMismatch, "Currency mismatch", err.Error()}
+	case errors.Is(err, ledger.ErrCrossCurrency):
+		return &problem{http.StatusNotImplemented, gen.NotImplemented, "Not implemented", err.Error()}
+	case errors.Is(err, money.ErrInvalidAmount), errors.Is(err, money.ErrOverflow):
+		return &problem{http.StatusBadRequest, gen.InvalidAmount, "Invalid amount", err.Error()}
 	case errors.Is(err, account.ErrValidation):
 		return &problem{http.StatusBadRequest, gen.ValidationFailed, "Validation failed", err.Error()}
 	}
@@ -78,6 +95,16 @@ func writeProblem(log *slog.Logger) func(w http.ResponseWriter, r *http.Request,
 		w.WriteHeader(p.status)
 		_ = json.NewEncoder(w).Encode(body)
 	}
+}
+
+func rejectionProblem(r *ledger.Rejection) *problem {
+	switch r.Kind {
+	case ledger.RejectInsufficientFunds:
+		return &problem{http.StatusUnprocessableEntity, gen.InsufficientFunds, "Insufficient funds", r.Detail}
+	case ledger.RejectAccountNotActive:
+		return &problem{http.StatusUnprocessableEntity, gen.AccountNotActive, "Account not active", r.Detail}
+	}
+	return &problem{http.StatusUnprocessableEntity, gen.InternalError, "Rejected", r.Detail}
 }
 
 // writeBadRequest handles request decoding and parameter binding failures.

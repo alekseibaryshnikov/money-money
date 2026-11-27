@@ -6,7 +6,7 @@ cross-currency transfers are converted automatically. USD first, built to suppor
 
 **Stack:** Go, PostgreSQL, React (TypeScript).
 
-**Status:** Phases 0-2 done (foundations; contract, money primitives, schema; accounts CRUD). Next: Phase 3 (ledger engine). Transfer, deposit, withdrawal, history and FX endpoints return 501 until their phases.
+**Status:** Phases 0-3 done (foundations; contract, money primitives, schema; accounts CRUD; ledger engine for same-currency transfers, deposits and withdrawals). Next: Phase 4 (FX). History and FX endpoints, and cross-currency transfers, return 501 until their phases.
 
 ## Quick start
 

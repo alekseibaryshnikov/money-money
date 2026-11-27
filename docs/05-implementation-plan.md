@@ -28,7 +28,7 @@ Phases are ordered so each one ends with something that runs and is tested. Mone
 
 **Done when:** all CRUD rules in requirements §3.1 and §4 are covered by tests, including an invalid transition and closing a non-empty account.
 
-## Phase 3: Ledger engine, same-currency (the core)
+## Phase 3: Ledger engine, same-currency (the core) (done)
 
 - `ledger.Service.Transfer`, implementing architecture §5: idempotency row, ordered `FOR UPDATE` locks, entries, balance update, retry on 40P01/40001.
 - Deposits and withdrawals through the `external` system account.

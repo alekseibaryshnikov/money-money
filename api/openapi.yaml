@@ -563,6 +563,8 @@ components:
             - amount_too_small
             - same_account
             - invalid_status_transition
+            - currency_mismatch
+            - not_implemented
             - fx_rate_unavailable
             - internal_error
         detail: { type: string }
