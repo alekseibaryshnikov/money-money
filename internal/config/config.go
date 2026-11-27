@@ -26,6 +26,10 @@ type Config struct {
 	// EnabledCurrencies are switched on at startup (USD is always on). Codes must already be
 	// defined in the currencies table.
 	EnabledCurrencies []string
+
+	// ReconcileInterval runs the ledger invariant checks in the background and exports the
+	// result as metrics. 0 disables it.
+	ReconcileInterval time.Duration
 }
 
 // Load reads configuration using getenv (typically os.Getenv).
@@ -61,9 +65,10 @@ func Load(getenv func(string) string) (Config, error) {
 		c.MigrateOnStart = b
 	}
 	for name, dst := range map[string]*time.Duration{
-		"SHUTDOWN_TIMEOUT": &c.ShutdownTimeout,
-		"FX_CACHE_TTL":     &c.FXCacheTTL,
-		"FX_MAX_RATE_AGE":  &c.FXMaxRateAge,
+		"SHUTDOWN_TIMEOUT":   &c.ShutdownTimeout,
+		"FX_CACHE_TTL":       &c.FXCacheTTL,
+		"FX_MAX_RATE_AGE":    &c.FXMaxRateAge,
+		"RECONCILE_INTERVAL": &c.ReconcileInterval,
 	} {
 		if v := getenv(name); v != "" {
 			d, err := time.ParseDuration(v)

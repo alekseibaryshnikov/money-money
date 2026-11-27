@@ -9,6 +9,8 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/alekseibaryshnikov/money-money/internal/metrics"
 )
 
 const (
@@ -55,6 +57,7 @@ func runTx(ctx context.Context, pool *pgxpool.Pool, beforeCommit func(context.Co
 		if err == nil || !retryable(err) || attempt >= maxTxAttempts {
 			return err
 		}
+		metrics.TxRetries.Inc()
 		backoff := time.Duration(attempt)*10*time.Millisecond + time.Duration(rand.IntN(20))*time.Millisecond
 		select {
 		case <-time.After(backoff):

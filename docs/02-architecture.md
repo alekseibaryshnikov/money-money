@@ -363,12 +363,38 @@ Every error response uses one JSON shape (RFC 9457 Problem Details):
 
 ## 9. Observability and operations
 
-- Every request gets a request ID (`X-Request-Id`, generated if missing), which is logged and returned.
-- Metrics: `transfers_total{type,result,code}`, `transfer_duration_seconds`, `tx_retries_total`,
-  `fx_rate_age_seconds`, `idempotent_replays_total`.
-- **Reconciliation job** (cmd flag / cron): checks (a) per currency, `SUM(entries.amount) = 0`;
-  (b) for each customer account, `balance = SUM(entries.amount)`. Any mismatch is a page-worthy alert.
-- Health: `/healthz` (process), `/readyz` (DB reachable, migrations applied).
+- Every request gets a request ID (`X-Request-Id`, generated if missing), which is logged, returned
+  and included in every problem response.
+- **Metrics** at `/metrics` (Prometheus):
+
+  | Metric | Meaning |
+  |--------|---------|
+  | `money_transfers_total{type,outcome}` | outcome: completed, replayed, rejected, invalid, unavailable, error |
+  | `money_transfer_duration_seconds{type}` | service-level latency of money movements |
+  | `money_tx_retries_total` | transactions retried after a deadlock / serialization failure |
+  | `money_fx_rate_age_seconds` | age of the rate feed in use (-1 before the first fetch) |
+  | `money_ledger_violations{check}` | rows violating each invariant at the last reconciliation: **alert if > 0** |
+  | `money_reconcile_last_success_timestamp_seconds` | alert if it stops advancing |
+  | `money_http_requests_total{method,route,status}`, `money_http_request_duration_seconds` | per route pattern, never per raw id |
+
+- **Reconciliation** (`internal/reconcile`, one definition used everywhere): negative customer
+  balance, cached balance ≠ sum of entries, `balance_after` ≠ running sum, transfer not zero-sum
+  per currency, currency not conserved across the ledger, transfer without entries. It also
+  reports the system accounts' positions (what the outside world and the FX desk hold).
+  It runs in three places: every test that moves money, `make reconcile` (the `reconcile`
+  binary; exit 1 on any violation), and inside the API every `RECONCILE_INTERVAL` (exported as
+  the metrics above). A test corrupts the database behind the app's back and checks each kind of
+  damage is caught.
+- **History reads** (`internal/history`) are keyset-paginated. An account's history pages on the
+  entry id, which is assigned while the account row is locked, so ids for one account increase in
+  commit order and paging is gap-free even under concurrent writes (tested with 200+ writes landing
+  mid-pagination). The global transfer feed pages on the transfer id (UUIDv7, assigned when the
+  request arrives): complete on a fresh read, but a client paging at the exact moment an older-id
+  transfer commits can miss it. Clients that need completeness use per-account history.
+- **Indexes** were checked on 1,000,000 entries (`make test-large`): the history query is an
+  index range scan on `entries_account_history` (≈0.5 ms), the first page through the service
+  ≈9 ms on a laptop.
+- Health: `/healthz` (process), `/readyz` (database reachable).
 
 ## 10. Security notes (for later phases)
 

@@ -134,6 +134,10 @@ paths:
       tags: [history]
       operationId: listAccountEntries
       summary: Transaction history of an account (newest first)
+      description: |
+        Only this account's own entries. `from` is inclusive, `to` exclusive. Pagination is gap-free
+        even while new entries arrive. In `fx`, `converted_amount` is the other side of the transfer:
+        what the recipient got (on a debit) or what the sender sent (on a credit).
       parameters:
         - { name: from, in: query, schema: { type: string, format: date-time } }
         - { name: to, in: query, schema: { type: string, format: date-time } }
@@ -504,14 +508,18 @@ components:
         counterparty_account_id: { type: string, format: uuid, nullable: true }
         fx:
           nullable: true
-          type: object
-          required: [rate, converted_amount, converted_currency]
-          properties:
-            rate: { type: string }
-            converted_amount: { $ref: '#/components/schemas/Money' }
-            converted_currency: { $ref: '#/components/schemas/CurrencyCode' }
+          allOf: [ { $ref: '#/components/schemas/EntryFx' } ]
         description: { type: string, nullable: true }
         created_at: { type: string, format: date-time }
+
+    EntryFx:
+      type: object
+      required: [rate, converted_amount, converted_currency]
+      description: The conversion seen from this entry. converted_* is the other side of the transfer.
+      properties:
+        rate: { type: string, description: "The transfer's rate, source to destination currency." }
+        converted_amount: { $ref: '#/components/schemas/Money' }
+        converted_currency: { $ref: '#/components/schemas/CurrencyCode' }
 
     EntryPage:
       type: object
@@ -555,6 +563,7 @@ components:
             - invalid_amount
             - unsupported_currency
             - account_not_found
+            - transfer_not_found
             - idempotency_key_reused
             - version_conflict
             - account_not_empty

@@ -8,6 +8,7 @@ import (
 
 	"github.com/alekseibaryshnikov/money-money/internal/account"
 	"github.com/alekseibaryshnikov/money-money/internal/fx"
+	"github.com/alekseibaryshnikov/money-money/internal/history"
 	"github.com/alekseibaryshnikov/money-money/internal/httpapi/gen"
 	"github.com/alekseibaryshnikov/money-money/internal/idempotency"
 	"github.com/alekseibaryshnikov/money-money/internal/ledger"
@@ -30,8 +31,6 @@ func badRequest(detail string) error {
 	return &problem{http.StatusBadRequest, gen.ValidationFailed, "Validation failed", detail}
 }
 
-var errNotImplemented = &problem{http.StatusNotImplemented, gen.NotImplemented, "Not implemented", "this endpoint is planned for a later phase"}
-
 // classify maps any error to a problem. Unknown errors become an opaque 500: their text is
 // logged, never sent to the client.
 func classify(err error) *problem {
@@ -46,6 +45,8 @@ func classify(err error) *problem {
 			detail = err.Error()
 		}
 		return &problem{http.StatusNotFound, gen.AccountNotFound, "Account not found", detail}
+	case errors.Is(err, history.ErrTransferNotFound):
+		return &problem{http.StatusNotFound, gen.TransferNotFound, "Transfer not found", ""}
 	case errors.Is(err, account.ErrVersionConflict):
 		return &problem{http.StatusConflict, gen.VersionConflict, "Version conflict", "the account was modified; reload it and retry"}
 	case errors.Is(err, account.ErrNotEmpty):

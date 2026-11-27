@@ -20,7 +20,7 @@ services:
   nbank-mock:
     build: { context: .., dockerfile: Dockerfile }
     image: money-money:local
-    entrypoint: ["/nbank-mock"]
+    entrypoint: ["nbank-mock"]
     environment:
       NBANK_ADDR: ":8090"
       NBANK_REFERENCE: EUR
@@ -40,6 +40,7 @@ services:
       FX_CACHE_TTL: 30s
       FX_MAX_RATE_AGE: 24h
       ENABLED_CURRENCIES: USD,EUR,GBP,JPY,KWD
+      RECONCILE_INTERVAL: 1m
     ports: ["${API_HOST_PORT:-8080}:8080"]
 
 volumes:

@@ -71,6 +71,7 @@ const (
 	InvalidStatusTransition ProblemCode = "invalid_status_transition"
 	NotImplemented          ProblemCode = "not_implemented"
 	SameAccount             ProblemCode = "same_account"
+	TransferNotFound        ProblemCode = "transfer_not_found"
 	UnsupportedCurrency     ProblemCode = "unsupported_currency"
 	ValidationFailed        ProblemCode = "validation_failed"
 	VersionConflict         ProblemCode = "version_conflict"
@@ -104,6 +105,8 @@ func (e ProblemCode) Valid() bool {
 	case NotImplemented:
 		return true
 	case SameAccount:
+		return true
+	case TransferNotFound:
 		return true
 	case UnsupportedCurrency:
 		return true
@@ -250,22 +253,27 @@ type Entry struct {
 	CreatedAt             time.Time                             `json:"created_at"`
 
 	// Currency Example: USD
-	Currency    CurrencyCode              `json:"currency"`
-	Description nullable.Nullable[string] `json:"description,omitempty"`
-	Direction   Direction                 `json:"direction"`
-	EntryId     string                    `json:"entry_id"`
-	Fx          nullable.Nullable[struct {
-		// ConvertedAmount Decimal string in major units. The number of decimals must not exceed the currency's minor units.
-		//
-		// Example: 100.50
-		ConvertedAmount Money `json:"converted_amount"`
+	Currency    CurrencyCode               `json:"currency"`
+	Description nullable.Nullable[string]  `json:"description,omitempty"`
+	Direction   Direction                  `json:"direction"`
+	EntryId     string                     `json:"entry_id"`
+	Fx          nullable.Nullable[EntryFx] `json:"fx,omitempty"`
+	TransferId  openapi_types.UUID         `json:"transfer_id"`
+	Type        TransferType               `json:"type"`
+}
 
-		// ConvertedCurrency Example: USD
-		ConvertedCurrency CurrencyCode `json:"converted_currency"`
-		Rate              string       `json:"rate"`
-	}] `json:"fx,omitempty"`
-	TransferId openapi_types.UUID `json:"transfer_id"`
-	Type       TransferType       `json:"type"`
+// EntryFx The conversion seen from this entry. converted_* is the other side of the transfer.
+type EntryFx struct {
+	// ConvertedAmount Decimal string in major units. The number of decimals must not exceed the currency's minor units.
+	//
+	// Example: 100.50
+	ConvertedAmount Money `json:"converted_amount"`
+
+	// ConvertedCurrency Example: USD
+	ConvertedCurrency CurrencyCode `json:"converted_currency"`
+
+	// Rate The transfer's rate, source to destination currency.
+	Rate string `json:"rate"`
 }
 
 // EntryPage defines model for EntryPage.

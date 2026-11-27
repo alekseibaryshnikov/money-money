@@ -87,10 +87,15 @@ Filters: `from`, `to` (timestamps), `type` (`transfer|deposit|withdrawal`), `dir
       "description": "Dinner", "created_at": "2026-11-27T10:01:12Z" } ],
   "next_cursor": "eyJpZCI6OTgxMX0" }
 ```
-Only the account's own entries are returned. The internal FX legs are not exposed.
+Only the account's own entries are returned; the internal FX-desk legs are not exposed.
+`from` is inclusive, `to` exclusive. `counterparty_account_id` is null for deposits and withdrawals.
+In `fx`, `converted_amount`/`converted_currency` are the other side of the transfer: what the
+recipient got (on a debit) or what the sender sent (on a credit). Paging is gap-free even while
+new entries arrive. Closed accounts keep their history readable.
 
 ### `GET /v1/transfers`
-Global feed for the UI: filters `account_id`, `type`, `from`, `to`; cursor-paginated.
+Global feed for the UI: filters `account_id` (either side), `type`, `from`, `to`; cursor-paginated,
+newest first. `GET /v1/transfers/{id}` returns one transfer, or `404 transfer_not_found`.
 
 ## FX and reference data
 
@@ -107,4 +112,4 @@ Enabled currencies with their `minor_units`.
 
 ## Ops
 
-`GET /healthz`, `GET /readyz`, `GET /metrics`.
+`GET /healthz`, `GET /readyz`, `GET /metrics` (Prometheus; not in the OpenAPI spec).

@@ -14,8 +14,11 @@ import (
 	"github.com/alekseibaryshnikov/money-money/internal/account"
 	"github.com/alekseibaryshnikov/money-money/internal/config"
 	"github.com/alekseibaryshnikov/money-money/internal/fx"
+	"github.com/alekseibaryshnikov/money-money/internal/history"
 	"github.com/alekseibaryshnikov/money-money/internal/httpapi"
 	"github.com/alekseibaryshnikov/money-money/internal/ledger"
+	"github.com/alekseibaryshnikov/money-money/internal/metrics"
+	"github.com/alekseibaryshnikov/money-money/internal/reconcile"
 	"github.com/alekseibaryshnikov/money-money/internal/store/postgres"
 	"github.com/alekseibaryshnikov/money-money/migrations"
 )
@@ -58,24 +61,32 @@ func run() error {
 
 	var rates ledger.Rates = fx.Unavailable{}
 	if cfg.FXProviderURL != "" {
-		rates = fx.New(fx.NewNationalBank(cfg.FXProviderURL, 5*time.Second), fx.Config{
+		p := fx.New(fx.NewNationalBank(cfg.FXProviderURL, 5*time.Second), fx.Config{
 			TTL:      cfg.FXCacheTTL,
 			MaxAge:   cfg.FXMaxRateAge,
 			Recorder: db.Ledger(),
 			Log:      log,
 		})
+		rates = p
+		metrics.RegisterRateAge(p.Age)
 		log.Info("exchange rates enabled", "provider", cfg.FXProviderURL)
 	} else {
 		log.Warn("FX_PROVIDER_URL is not set: cross-currency transfers will fail")
 	}
 
+	if cfg.ReconcileInterval > 0 {
+		go reconcileLoop(ctx, log, db, cfg.ReconcileInterval)
+	}
+
+	accounts := account.NewService(db.Accounts())
 	srv := &http.Server{
 		Addr: cfg.HTTPAddr,
 		Handler: httpapi.NewHandler(httpapi.Deps{
 			Log:      log,
 			DB:       db,
-			Accounts: account.NewService(db.Accounts()),
+			Accounts: accounts,
 			Ledger:   ledger.NewService(db.Ledger(), db.Accounts(), rates),
+			History:  history.NewService(db.History(), accounts),
 		}),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       15 * time.Second,
@@ -100,5 +111,35 @@ func run() error {
 		shutCtx, cancel := context.WithTimeout(context.Background(), cfg.ShutdownTimeout)
 		defer cancel()
 		return srv.Shutdown(shutCtx)
+	}
+}
+
+// reconcileLoop checks the ledger invariants periodically and exports the outcome, so a
+// violation becomes an alert (money_ledger_violations > 0) instead of a surprise.
+func reconcileLoop(ctx context.Context, log *slog.Logger, db *postgres.DB, every time.Duration) {
+	t := time.NewTicker(every)
+	defer t.Stop()
+	for {
+		runCtx, cancel := context.WithTimeout(ctx, every)
+		rep, err := reconcile.Run(runCtx, db.Pool)
+		cancel()
+		switch {
+		case err != nil && ctx.Err() == nil:
+			log.Error("reconciliation failed to run", "error", err)
+		case err == nil:
+			for _, c := range reconcile.Checks {
+				metrics.LedgerViolations.WithLabelValues(c.Name).Set(0)
+			}
+			for _, v := range rep.Violations {
+				metrics.LedgerViolations.WithLabelValues(v.Check).Set(float64(v.Count))
+				log.Error("LEDGER INVARIANT VIOLATED", "check", v.Check, "rows", v.Count, "samples", v.Samples)
+			}
+			metrics.LastReconcile.SetToCurrentTime()
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		}
 	}
 }

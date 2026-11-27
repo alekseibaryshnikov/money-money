@@ -6,7 +6,7 @@ cross-currency transfers are converted automatically. USD first, built to suppor
 
 **Stack:** Go, PostgreSQL, React (TypeScript).
 
-**Status:** Phases 0-4 done (foundations; contract, money primitives, schema; accounts CRUD; ledger engine; automatic currency conversion via a mock national bank). Next: Phase 5 (history, reconciliation). History endpoints return 501 until then.
+**Status:** Phases 0-5 done: accounts, idempotent and atomic transfers, automatic currency conversion via a mock national bank, transaction history, reconciliation and metrics. Next: Phase 6 (web UI).
 
 ## Quick start
 

@@ -51,7 +51,7 @@ Phases are ordered so each one ends with something that runs and is tested. Mone
 
 **Done when:** John(USD)→Sara(EUR) works end to end. Per-currency ledger sums are 0. Tests cover 0-decimal (JPY) and 3-decimal (KWD) currencies, a stale rate (`503`), a provider outage (nothing persisted, retry succeeds) and a replay (the rate is not re-fetched).
 
-## Phase 5: History and reconciliation
+## Phase 5: History and reconciliation (done)
 
 - `GET /accounts/{id}/entries` (cursor pagination, filters), `GET /transfers`, `GET /transfers/{id}`.
 - Reconciliation command and metrics (architecture §9).

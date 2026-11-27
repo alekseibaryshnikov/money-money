@@ -16,6 +16,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/alekseibaryshnikov/money-money/internal/account"
+	"github.com/alekseibaryshnikov/money-money/internal/history"
 	"github.com/alekseibaryshnikov/money-money/internal/httpapi"
 	"github.com/alekseibaryshnikov/money-money/internal/ledger"
 	"github.com/alekseibaryshnikov/money-money/internal/store/postgres"
@@ -43,6 +44,7 @@ func newEnv(t *testing.T) *env {
 		DB:       db,
 		Accounts: account.NewService(db.Accounts()),
 		Ledger:   ledger.NewService(db.Ledger(), db.Accounts(), rates),
+		History:  history.NewService(db.History(), account.NewService(db.Accounts())),
 	})
 	srv := httptest.NewServer(h)
 	t.Cleanup(srv.Close)
@@ -457,9 +459,4 @@ func TestCurrencies(t *testing.T) {
 	if items := r.body["items"].([]any); len(items) != 2 {
 		t.Fatalf("JPY not listed: %s", r.raw)
 	}
-}
-
-func TestLaterPhaseEndpointsReturn501(t *testing.T) {
-	e := newEnv(t)
-	e.do("GET", "/v1/transfers", nil).wantProblem(t, 501, "not_implemented")
 }

@@ -3,7 +3,9 @@ package ledger
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"time"
 	"unicode/utf8"
 
 	"github.com/google/uuid"
@@ -12,6 +14,7 @@ import (
 	"github.com/alekseibaryshnikov/money-money/internal/account"
 	"github.com/alekseibaryshnikov/money-money/internal/fx"
 	"github.com/alekseibaryshnikov/money-money/internal/idempotency"
+	"github.com/alekseibaryshnikov/money-money/internal/metrics"
 	"github.com/alekseibaryshnikov/money-money/internal/money"
 )
 
@@ -83,7 +86,8 @@ type FundingInput struct {
 // Transfer moves money from one customer account to another. When the accounts have
 // different currencies the amount is converted automatically at the current rate: the source
 // is debited exactly Amount and the destination credited the converted amount.
-func (s *Service) Transfer(ctx context.Context, in TransferInput) (Result, error) {
+func (s *Service) Transfer(ctx context.Context, in TransferInput) (res Result, err error) {
+	defer observe(TypeTransfer, time.Now(), &res, &err)
 	if in.Source == in.Dest {
 		return Result{}, ErrSameAccount
 	}
@@ -189,7 +193,8 @@ func (s *Service) Rate(ctx context.Context, base, quote string) (fx.Rate, error)
 }
 
 // Deposit adds money to an account from outside the system.
-func (s *Service) Deposit(ctx context.Context, in FundingInput) (Result, error) {
+func (s *Service) Deposit(ctx context.Context, in FundingInput) (res Result, err error) {
+	defer observe(TypeDeposit, time.Now(), &res, &err)
 	amount, desc, key, err := s.prepare(ctx, in.Amount, in.Currency, in.Description, in.IdempotencyKey,
 		"/v1/deposits", in.Account.String())
 	if err != nil {
@@ -199,7 +204,8 @@ func (s *Service) Deposit(ctx context.Context, in FundingInput) (Result, error) 
 }
 
 // Withdraw removes money from an account to outside the system.
-func (s *Service) Withdraw(ctx context.Context, in FundingInput) (Result, error) {
+func (s *Service) Withdraw(ctx context.Context, in FundingInput) (res Result, err error) {
+	defer observe(TypeWithdrawal, time.Now(), &res, &err)
 	amount, desc, key, err := s.prepare(ctx, in.Amount, in.Currency, in.Description, in.IdempotencyKey,
 		"/v1/withdrawals", in.Account.String())
 	if err != nil {
@@ -252,4 +258,30 @@ func (s *Service) prepare(ctx context.Context, amountStr, currencyCode string, d
 		Description *string
 	}{parts, amount.Minor, cur.Code, description})
 	return amount, description, idempotency.Key{Value: keyValue, Hash: idempotency.Hash("POST", route, string(fp))}, nil
+}
+
+// observe records the outcome and duration of a money-movement request.
+func observe(t Type, start time.Time, res *Result, err *error) {
+	metrics.TransferDuration.WithLabelValues(string(t)).Observe(time.Since(start).Seconds())
+	metrics.Transfers.WithLabelValues(string(t), outcome(*res, *err)).Inc()
+}
+
+func outcome(res Result, err error) string {
+	var rej *Rejection
+	switch {
+	case err == nil && res.Replayed:
+		return "replayed"
+	case err == nil:
+		return "completed"
+	case errors.As(err, &rej):
+		return "rejected"
+	case errors.Is(err, fx.ErrUnavailable):
+		return "unavailable"
+	case errors.Is(err, account.ErrValidation), errors.Is(err, account.ErrNotFound),
+		errors.Is(err, account.ErrUnsupportedCurrency), errors.Is(err, idempotency.ErrKeyReused),
+		errors.Is(err, money.ErrInvalidAmount), errors.Is(err, money.ErrOverflow),
+		errors.Is(err, ErrSameAccount), errors.Is(err, ErrCurrencyMismatch), errors.Is(err, ErrAmountTooSmall):
+		return "invalid"
+	}
+	return "error"
 }
