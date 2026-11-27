@@ -80,7 +80,7 @@ func TestFXEndpoints(t *testing.T) {
 	q := e.do("GET", "/v1/fx/quote?source_currency=USD&dest_currency=KWD&amount=10.00", nil)
 	q.wantStatus(t, 200)
 	if q.body["source_amount"] != "10.00" || q.body["dest_amount"] != "3.077" || q.body["dest_currency"] != "KWD" ||
-		q.body["rate"] != "0.307727690892" {
+		q.body["rate"] != "0.307727690892" || q.body["source"] != "fake-bank" {
 		t.Fatalf("quote: %s", q.raw)
 	}
 

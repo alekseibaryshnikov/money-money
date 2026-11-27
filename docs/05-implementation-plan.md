@@ -59,7 +59,7 @@ Phases are ordered so each one ends with something that runs and is tested. Mone
 
 **Done when:** pagination is stable under concurrent inserts (no duplicate or skipped rows), and reconciliation reports clean after the phase 3 and 4 stress tests.
 
-## Phase 6: UI
+## Phase 6: UI (done)
 
 - Vite + React + TS app. Generated API client. Screens from `04-ui.md`.
 - Conversion preview and idempotency-key handling on the send form.

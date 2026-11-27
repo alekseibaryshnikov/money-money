@@ -1,0 +1,37 @@
+.brand {
+  color: var(--mantine-color-text);
+  border-radius: var(--mantine-radius-sm);
+}
+
+.link {
+  display: block;
+  padding: 6px 12px;
+  border-radius: var(--mantine-radius-sm);
+  text-decoration: none;
+  font-size: var(--mantine-font-size-sm);
+  font-weight: 500;
+  color: var(--mantine-color-gray-8);
+}
+
+.link:hover {
+  background-color: var(--mantine-color-gray-1);
+}
+
+.active {
+  background-color: var(--mantine-color-blue-light);
+  color: var(--mantine-color-blue-9);
+}
+
+.skip {
+  position: absolute;
+  left: -9999px;
+  top: 8px;
+  z-index: 1000;
+  padding: 6px 12px;
+  background: var(--mantine-color-body);
+  border: 1px solid var(--mantine-color-blue-6);
+}
+
+.skip:focus {
+  left: 8px;
+}

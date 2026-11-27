@@ -43,6 +43,7 @@ func (s *Server) GetFxQuote(ctx context.Context, req gen.GetFxQuoteRequestObject
 		DestAmount:     q.Dest.String(),
 		DestCurrency:   q.Dest.Currency.Code,
 		Rate:           q.Rate.StringFixed(fx.RateScale),
+		Source:         q.FXInfo.Source,
 		AsOf:           q.AsOf.UTC(),
 	}, nil
 }

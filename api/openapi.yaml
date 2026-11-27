@@ -540,8 +540,9 @@ components:
 
     FxQuote:
       type: object
-      required: [source_amount, source_currency, dest_amount, dest_currency, rate, as_of]
+      required: [source_amount, source_currency, dest_amount, dest_currency, rate, source, as_of]
       properties:
+        source: { type: string, description: 'Rate provider, e.g. nbank-mock ("identity" for same-currency).' }
         source_amount: { $ref: '#/components/schemas/Money' }
         source_currency: { $ref: '#/components/schemas/CurrencyCode' }
         dest_amount: { $ref: '#/components/schemas/Money' }

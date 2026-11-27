@@ -1,5 +1,5 @@
 name: money-money
-# Host ports can be overridden, e.g. API_HOST_PORT=9080 PG_HOST_PORT=6543 NBANK_HOST_PORT=19090.
+# Host ports can be overridden, e.g. WEB_HOST_PORT=3001 API_HOST_PORT=9080 PG_HOST_PORT=6543 NBANK_HOST_PORT=19090.
 services:
   postgres:
     image: postgres:17-alpine
@@ -42,6 +42,14 @@ services:
       ENABLED_CURRENCIES: USD,EUR,GBP,JPY,KWD
       RECONCILE_INTERVAL: 1m
     ports: ["${API_HOST_PORT:-8080}:8080"]
+
+  # The React UI, served by nginx, which also proxies /v1 to the api (so no CORS is needed).
+  web:
+    build: { context: ../web, dockerfile: Dockerfile }
+    image: money-money-web:local
+    depends_on:
+      api: { condition: service_started }
+    ports: ["${WEB_HOST_PORT:-3000}:80"]
 
 volumes:
   pgdata:

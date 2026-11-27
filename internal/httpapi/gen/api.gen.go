@@ -328,6 +328,9 @@ type FxQuote struct {
 	DestCurrency CurrencyCode `json:"dest_currency"`
 	Rate         string       `json:"rate"`
 
+	// Source Rate provider, e.g. nbank-mock ("identity" for same-currency).
+	Source string `json:"source"`
+
 	// SourceAmount Decimal string in major units. The number of decimals must not exceed the currency's minor units.
 	//
 	// Example: 100.50
