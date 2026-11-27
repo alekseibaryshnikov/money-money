@@ -19,6 +19,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -88,7 +89,14 @@ func ctl(args []string) error {
 	base := strings.TrimRight(env("NBANK_URL", "http://localhost:8090"), "/")
 	send := func(path string, body any) error {
 		b, _ := json.Marshal(body)
-		res, err := http.Post(base+path, "application/json", bytes.NewReader(b))
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		req, err := http.NewRequestWithContext(ctx, http.MethodPost, base+path, bytes.NewReader(b))
+		if err != nil {
+			return err
+		}
+		req.Header.Set("Content-Type", "application/json")
+		res, err := http.DefaultClient.Do(req)
 		if err != nil {
 			return err
 		}

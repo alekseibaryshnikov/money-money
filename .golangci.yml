@@ -8,7 +8,17 @@ linters:
     - bodyclose
     - noctx
     - sqlclosecheck
+  exclusions:
+    rules:
+      # Tests build requests with httptest and short-lived clients; threading a context
+      # through every test request adds noise without catching anything.
+      - path: _test\.go
+        linters: [noctx]
 formatters:
   enable:
     - gofmt
     - goimports
+issues:
+  # Report every finding, not just the first three of each kind.
+  max-same-issues: 0
+  max-issues-per-linter: 0

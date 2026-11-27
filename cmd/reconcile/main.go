@@ -16,28 +16,31 @@ import (
 	"github.com/alekseibaryshnikov/money-money/internal/store/postgres"
 )
 
-func main() {
+func main() { os.Exit(run()) }
+
+func run() int {
 	url := os.Getenv("DATABASE_URL")
 	if url == "" {
 		fmt.Fprintln(os.Stderr, "DATABASE_URL is required")
-		os.Exit(2)
+		return 2
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	defer cancel()
 	db, err := postgres.Open(ctx, url)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
-		os.Exit(2)
+		return 2
 	}
 	defer db.Close()
 
 	rep, err := reconcile.Run(ctx, db.Pool)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
-		os.Exit(2)
+		return 2
 	}
 	fmt.Print(rep.String())
 	if !rep.OK() {
-		os.Exit(1)
+		return 1
 	}
+	return 0
 }

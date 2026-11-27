@@ -41,8 +41,8 @@ func classify(err error) *problem {
 		return p
 	case errors.Is(err, account.ErrNotFound):
 		detail := ""
-		if err != account.ErrNotFound { // wrapped: says which account
-			detail = err.Error()
+		if msg := err.Error(); msg != account.ErrNotFound.Error() { // wrapped: says which account
+			detail = msg
 		}
 		return &problem{http.StatusNotFound, gen.AccountNotFound, "Account not found", detail}
 	case errors.Is(err, history.ErrTransferNotFound):

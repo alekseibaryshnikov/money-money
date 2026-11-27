@@ -128,7 +128,7 @@ func TestNewCurrency(t *testing.T) {
 }
 
 func TestConvert(t *testing.T) {
-	d := func(s string) decimal.Decimal { return decimal.RequireFromString(s) }
+	d := decimal.RequireFromString
 	cases := []struct {
 		name  string
 		minor int64

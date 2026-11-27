@@ -8,6 +8,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -19,13 +20,14 @@ import (
 )
 
 type client struct {
+	ctx  context.Context
 	base string
 	http *http.Client
 }
 
 func (c *client) post(path, key string, body any) (map[string]any, error) {
 	b, _ := json.Marshal(body)
-	req, _ := http.NewRequest(http.MethodPost, c.base+path, bytes.NewReader(b))
+	req, _ := http.NewRequestWithContext(c.ctx, http.MethodPost, c.base+path, bytes.NewReader(b))
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Idempotency-Key", key)
 	return c.do(req)
@@ -33,14 +35,14 @@ func (c *client) post(path, key string, body any) (map[string]any, error) {
 
 func (c *client) patch(path string, version float64, body any) (map[string]any, error) {
 	b, _ := json.Marshal(body)
-	req, _ := http.NewRequest(http.MethodPatch, c.base+path, bytes.NewReader(b))
+	req, _ := http.NewRequestWithContext(c.ctx, http.MethodPatch, c.base+path, bytes.NewReader(b))
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("If-Match", fmt.Sprintf(`"%d"`, int64(version)))
 	return c.do(req)
 }
 
 func (c *client) get(path string) (map[string]any, error) {
-	req, _ := http.NewRequest(http.MethodGet, c.base+path, nil)
+	req, _ := http.NewRequestWithContext(c.ctx, http.MethodGet, c.base+path, nil)
 	return c.do(req)
 }
 
@@ -62,7 +64,8 @@ func (c *client) do(req *http.Request) (map[string]any, error) {
 func (c *client) waitReady(timeout time.Duration) error {
 	deadline := time.Now().Add(timeout)
 	for time.Now().Before(deadline) {
-		if res, err := c.http.Get(c.base + "/readyz"); err == nil {
+		req, _ := http.NewRequestWithContext(c.ctx, http.MethodGet, c.base+"/readyz", nil)
+		if res, err := c.http.Do(req); err == nil {
 			_ = res.Body.Close()
 			if res.StatusCode == http.StatusOK {
 				return nil
@@ -76,10 +79,16 @@ func (c *client) waitReady(timeout time.Duration) error {
 func main() {
 	api := flag.String("api", envOr("SEED_API", "http://localhost:8080"), "API base URL")
 	flag.Parse()
-	if err := run(&client{base: *api, http: &http.Client{Timeout: 10 * time.Second}}); err != nil {
+	if err := seed(*api); err != nil {
 		fmt.Fprintln(os.Stderr, "seed:", err)
 		os.Exit(1)
 	}
+}
+
+func seed(api string) error {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+	defer cancel()
+	return run(&client{ctx: ctx, base: api, http: &http.Client{Timeout: 10 * time.Second}})
 }
 
 func run(c *client) error {

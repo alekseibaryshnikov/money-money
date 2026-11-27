@@ -20,7 +20,6 @@ import (
 
 var (
 	once      sync.Once
-	container *tcpostgres.PostgresContainer
 	adminURL  string
 	startErr  error
 	dbCounter atomic.Int64
@@ -99,7 +98,6 @@ func start(ctx context.Context) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	container = c
 	return c.ConnectionString(ctx, "sslmode=disable")
 }
 

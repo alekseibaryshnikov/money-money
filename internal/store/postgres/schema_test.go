@@ -2,6 +2,7 @@ package postgres_test
 
 import (
 	"context"
+	"errors"
 	"testing"
 
 	"github.com/jackc/pgx/v5/pgconn"
@@ -26,7 +27,8 @@ func migrated(t *testing.T) *pgxpool.Pool {
 }
 
 func sqlState(err error) string {
-	if pe, ok := err.(*pgconn.PgError); ok {
+	var pe *pgconn.PgError
+	if errors.As(err, &pe) {
 		return pe.Code
 	}
 	return ""

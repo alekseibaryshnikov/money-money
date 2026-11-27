@@ -134,7 +134,7 @@ func (p *Provider) current(ctx context.Context) (Feed, error) {
 			p.cfg.Log.WarnContext(ctx, "rate feed refresh failed; serving the previous feed", "error", err)
 			return *p.feed, nil
 		}
-		return Feed{}, fmt.Errorf("%w: %v", ErrUnavailable, err)
+		return Feed{}, fmt.Errorf("%w: %w", ErrUnavailable, err)
 	}
 	p.feed, p.fetchedAt, p.retryAt = &f, now, time.Time{}
 
