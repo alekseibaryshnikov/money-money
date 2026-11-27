@@ -1,0 +1,14 @@
+version: "2"
+linters:
+  default: standard
+  enable:
+    - errorlint
+    - gocritic
+    - misspell
+    - bodyclose
+    - noctx
+    - sqlclosecheck
+formatters:
+  enable:
+    - gofmt
+    - goimports

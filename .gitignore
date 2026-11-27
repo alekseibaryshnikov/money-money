@@ -1,0 +1,15 @@
+# binaries
+/bin/
+*.exe
+# env
+.env
+# node
+web/node_modules/
+web/dist/
+# editor
+.idea/
+.vscode/
+# claude local
+.claude/worktrees/
+.claude/settings.local.json
+coverage.out
