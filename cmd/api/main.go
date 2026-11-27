@@ -13,6 +13,7 @@ import (
 
 	"github.com/alekseibaryshnikov/money-money/internal/account"
 	"github.com/alekseibaryshnikov/money-money/internal/config"
+	"github.com/alekseibaryshnikov/money-money/internal/fx"
 	"github.com/alekseibaryshnikov/money-money/internal/httpapi"
 	"github.com/alekseibaryshnikov/money-money/internal/ledger"
 	"github.com/alekseibaryshnikov/money-money/internal/store/postgres"
@@ -51,6 +52,22 @@ func run() error {
 		}
 		log.Info("migrations applied")
 	}
+	if err := db.EnableCurrencies(dbCtx, cfg.EnabledCurrencies); err != nil {
+		return err
+	}
+
+	var rates ledger.Rates = fx.Unavailable{}
+	if cfg.FXProviderURL != "" {
+		rates = fx.New(fx.NewNationalBank(cfg.FXProviderURL, 5*time.Second), fx.Config{
+			TTL:      cfg.FXCacheTTL,
+			MaxAge:   cfg.FXMaxRateAge,
+			Recorder: db.Ledger(),
+			Log:      log,
+		})
+		log.Info("exchange rates enabled", "provider", cfg.FXProviderURL)
+	} else {
+		log.Warn("FX_PROVIDER_URL is not set: cross-currency transfers will fail")
+	}
 
 	srv := &http.Server{
 		Addr: cfg.HTTPAddr,
@@ -58,7 +75,7 @@ func run() error {
 			Log:      log,
 			DB:       db,
 			Accounts: account.NewService(db.Accounts()),
-			Ledger:   ledger.NewService(db.Ledger(), db.Accounts()),
+			Ledger:   ledger.NewService(db.Ledger(), db.Accounts(), rates),
 		}),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       15 * time.Second,

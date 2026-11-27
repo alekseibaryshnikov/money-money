@@ -25,6 +25,8 @@ func TestLoadErrors(t *testing.T) {
 		"bad log level": {"DATABASE_URL": "x", "LOG_LEVEL": "loud"},
 		"bad migrate":   {"DATABASE_URL": "x", "MIGRATE_ON_START": "maybe"},
 		"bad timeout":   {"DATABASE_URL": "x", "SHUTDOWN_TIMEOUT": "soon"},
+		"bad fx ttl":    {"DATABASE_URL": "x", "FX_CACHE_TTL": "0s"},
+		"bad currency":  {"DATABASE_URL": "x", "ENABLED_CURRENCIES": "USD,EURO"},
 	}
 	for name, m := range cases {
 		t.Run(name, func(t *testing.T) {

@@ -37,8 +37,8 @@ func newFaultEnv(t *testing.T) *faultEnv {
 	e := &faultEnv{
 		pool:     pool,
 		store:    store,
-		faulty:   ledger.NewService(store, acc),
-		healthy:  ledger.NewService(postgres.NewLedgerStore(pool), acc),
+		faulty:   ledger.NewService(store, acc, testutil.NewFakeRates()),
+		healthy:  ledger.NewService(postgres.NewLedgerStore(pool), acc, testutil.NewFakeRates()),
 		accounts: account.NewService(acc),
 	}
 	open := func() uuid.UUID {

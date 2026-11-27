@@ -7,8 +7,10 @@ import (
 	"unicode/utf8"
 
 	"github.com/google/uuid"
+	"github.com/shopspring/decimal"
 
 	"github.com/alekseibaryshnikov/money-money/internal/account"
+	"github.com/alekseibaryshnikov/money-money/internal/fx"
 	"github.com/alekseibaryshnikov/money-money/internal/idempotency"
 	"github.com/alekseibaryshnikov/money-money/internal/money"
 )
@@ -25,6 +27,16 @@ const MaxDescriptionLength = 255
 // back and records nothing, so retrying with the same key is always safe.
 type Store interface {
 	Execute(ctx context.Context, cmd Command, key idempotency.Key) (Result, error)
+
+	// Replay returns the stored outcome of an earlier request with this key without doing
+	// any work: (result, true, nil) for a completed transfer, (zero, true, *Rejection) for a
+	// stored refusal, (zero, false, nil) when the key is unknown, and
+	// idempotency.ErrKeyReused when it was used for a different request.
+	Replay(ctx context.Context, key idempotency.Key) (Result, bool, error)
+
+	// AccountCurrencies reads (without locking) the currencies of customer accounts.
+	// Missing accounts yield account.ErrNotFound.
+	AccountCurrencies(ctx context.Context, ids ...uuid.UUID) (map[uuid.UUID]money.Currency, error)
 }
 
 // Currencies resolves an enabled currency by code (account.ErrUnsupportedCurrency otherwise).
@@ -32,15 +44,21 @@ type Currencies interface {
 	Currency(ctx context.Context, code string) (money.Currency, error)
 }
 
-// Service validates requests and delegates execution to the Store.
+// Rates provides exchange rates. Errors wrap fx.ErrUnavailable.
+type Rates interface {
+	Rate(ctx context.Context, base, quote string) (fx.Rate, error)
+}
+
+// Service validates requests, converts currencies and delegates execution to the Store.
 type Service struct {
 	store      Store
 	currencies Currencies
+	rates      Rates
 }
 
 // NewService builds a Service.
-func NewService(store Store, currencies Currencies) *Service {
-	return &Service{store: store, currencies: currencies}
+func NewService(store Store, currencies Currencies, rates Rates) *Service {
+	return &Service{store: store, currencies: currencies, rates: rates}
 }
 
 // TransferInput is a request to move money between two customer accounts.
@@ -62,7 +80,9 @@ type FundingInput struct {
 	IdempotencyKey string
 }
 
-// Transfer moves money from one customer account to another.
+// Transfer moves money from one customer account to another. When the accounts have
+// different currencies the amount is converted automatically at the current rate: the source
+// is debited exactly Amount and the destination credited the converted amount.
 func (s *Service) Transfer(ctx context.Context, in TransferInput) (Result, error) {
 	if in.Source == in.Dest {
 		return Result{}, ErrSameAccount
@@ -72,7 +92,100 @@ func (s *Service) Transfer(ctx context.Context, in TransferInput) (Result, error
 	if err != nil {
 		return Result{}, err
 	}
-	return s.run(ctx, Command{Type: TypeTransfer, Source: in.Source, Dest: in.Dest, Amount: amount, Description: desc}, key)
+
+	// A repeat of a finished request is answered from the stored outcome: no rate lookup,
+	// no locks. (Concurrent first attempts both miss here; Execute makes exactly one win.)
+	if res, found, err := s.store.Replay(ctx, key); found || err != nil {
+		return res, err
+	}
+
+	// Learn the currencies without locking, so the rate can be fetched OUTSIDE the database
+	// transaction: row locks are never held across network calls. An account's currency
+	// never changes, so what we read here is still true under lock.
+	cur, err := s.store.AccountCurrencies(ctx, in.Source, in.Dest)
+	if err != nil {
+		return Result{}, err
+	}
+	srcCur, dstCur := cur[in.Source], cur[in.Dest]
+	cmd := Command{Type: TypeTransfer, Source: in.Source, Dest: in.Dest, Amount: amount, Description: desc}
+
+	if srcCur != amount.Currency {
+		return Result{}, fmt.Errorf("%w: request is in %s but the source account is %s",
+			ErrCurrencyMismatch, amount.Currency.Code, srcCur.Code)
+	}
+	if dstCur != srcCur {
+		conv, err := s.convert(ctx, amount, dstCur)
+		if err != nil {
+			return Result{}, err
+		}
+		cmd.FX = conv
+	}
+	return s.run(ctx, cmd, key)
+}
+
+// convert converts amount into dest at the current rate, rounding half-even.
+func (s *Service) convert(ctx context.Context, amount money.Amount, dest money.Currency) (*Conversion, error) {
+	rate, err := s.rates.Rate(ctx, amount.Currency.Code, dest.Code)
+	if err != nil {
+		return nil, err
+	}
+	converted, err := money.Convert(amount, dest, rate.Value)
+	if err != nil {
+		return nil, err
+	}
+	if !converted.IsPositive() {
+		return nil, fmt.Errorf("%w: %s %s is worth less than the smallest unit of %s",
+			ErrAmountTooSmall, amount, amount.Currency.Code, dest.Code)
+	}
+	return &Conversion{
+		FXInfo: FXInfo{Rate: rate.Value, Base: rate.Base, Quote: rate.Quote, Source: rate.Source, AsOf: rate.AsOf},
+		Dest:   converted,
+	}, nil
+}
+
+// Quote is a non-binding conversion preview.
+type Quote struct {
+	Source money.Amount
+	Dest   money.Amount
+	FXInfo
+}
+
+// Quote previews what converting amount (a decimal string in sourceCode) into destCode
+// would yield right now. It moves nothing and reserves nothing.
+func (s *Service) Quote(ctx context.Context, sourceCode, destCode, amountStr string) (Quote, error) {
+	src, err := s.currencies.Currency(ctx, sourceCode)
+	if err != nil {
+		return Quote{}, err
+	}
+	dst, err := s.currencies.Currency(ctx, destCode)
+	if err != nil {
+		return Quote{}, err
+	}
+	amount, err := money.Parse(amountStr, src)
+	if err != nil {
+		return Quote{}, err
+	}
+	if !amount.IsPositive() {
+		return Quote{}, fmt.Errorf("%w: amount must be greater than zero", money.ErrInvalidAmount)
+	}
+	if src == dst {
+		return Quote{Source: amount, Dest: amount, FXInfo: FXInfo{Rate: decimal.NewFromInt(1), Base: src.Code, Quote: dst.Code, Source: "identity"}}, nil
+	}
+	conv, err := s.convert(ctx, amount, dst)
+	if err != nil {
+		return Quote{}, err
+	}
+	return Quote{Source: amount, Dest: conv.Dest, FXInfo: conv.FXInfo}, nil
+}
+
+// Rate returns the current exchange rate for a pair of enabled currencies.
+func (s *Service) Rate(ctx context.Context, base, quote string) (fx.Rate, error) {
+	for _, c := range []string{base, quote} {
+		if _, err := s.currencies.Currency(ctx, c); err != nil {
+			return fx.Rate{}, err
+		}
+	}
+	return s.rates.Rate(ctx, base, quote)
 }
 
 // Deposit adds money to an account from outside the system.
@@ -106,7 +219,8 @@ func (s *Service) run(ctx context.Context, cmd Command, key idempotency.Key) (Re
 
 // prepare validates the stateless parts of a request and fingerprints it. The fingerprint
 // covers the route, the identifying fields (parts), the parsed amount and the description,
-// so the same key with any different value is rejected as a reuse.
+// so the same key with any different value is rejected as a reuse. It deliberately does not
+// cover the exchange rate: that is chosen by the server, not requested by the client.
 func (s *Service) prepare(ctx context.Context, amountStr, currencyCode string, description *string,
 	keyValue, route string, parts ...string) (money.Amount, *string, idempotency.Key, error) {
 

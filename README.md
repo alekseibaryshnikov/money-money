@@ -6,12 +6,12 @@ cross-currency transfers are converted automatically. USD first, built to suppor
 
 **Stack:** Go, PostgreSQL, React (TypeScript).
 
-**Status:** Phases 0-3 done (foundations; contract, money primitives, schema; accounts CRUD; ledger engine for same-currency transfers, deposits and withdrawals). Next: Phase 4 (FX). History and FX endpoints, and cross-currency transfers, return 501 until their phases.
+**Status:** Phases 0-4 done (foundations; contract, money primitives, schema; accounts CRUD; ledger engine; automatic currency conversion via a mock national bank). Next: Phase 5 (history, reconciliation). History endpoints return 501 until then.
 
 ## Quick start
 
 ```
-make up      # postgres (host port 5433) + api on :8080
+make up      # postgres (host 5433), mock bank (host 18090), api on :8080
 curl localhost:8080/readyz
 make test       # integration tests need Docker (testcontainers)
 make generate   # regenerate API stubs from api/openapi.yaml

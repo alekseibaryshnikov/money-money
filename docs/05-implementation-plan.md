@@ -42,7 +42,7 @@ Phases are ordered so each one ends with something that runs and is tested. Mone
 5. Fault injection: kill the transaction before commit leaves no partial state.
 6. Insufficient funds under concurrency: exactly the affordable number of transfers succeed.
 
-## Phase 4: FX and cross-currency transfers
+## Phase 4: FX and cross-currency transfers (done)
 
 - `fx.RateProvider`, `cmd/nbank-mock` (static table, jitter, latency and error injection), HTTP client, cache, `fx_rates` audit insert.
 - Converter: cross rates, minor-unit scaling, half-even rounding, dust rejection, staleness check.

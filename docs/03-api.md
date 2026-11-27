@@ -60,7 +60,8 @@ Headers: `Idempotency-Key: <string>` (required)
 `fx` is `null` for same-currency transfers.
 
 Errors: `400`, `404 account_not_found`, `409 idempotency_key_reused`, `422` (`insufficient_funds`,
-`account_not_active`, `same_account`, `amount_too_small`), `503 fx_rate_unavailable`.
+`account_not_active`, `same_account`, `currency_mismatch`, `amount_too_small`), `503 fx_rate_unavailable`.
+A replay of a cross-currency transfer returns the original conversion; the rate is not looked up again.
 
 ### `POST /v1/deposits` and `POST /v1/withdrawals`
 Funding operations against the system `external` account. Same idempotency rules.
@@ -94,7 +95,8 @@ Global feed for the UI: filters `account_id`, `type`, `from`, `to`; cursor-pagin
 ## FX and reference data
 
 ### `GET /v1/fx/rates?base=USD&quote=EUR`
-Current rate from the provider (`rate`, `source`, `as_of`). Used by the UI to preview a conversion.
+Current rate from the provider (`rate` with 12 decimals, `source`, `as_of`).
+`503 fx_rate_unavailable` when the bank is unreachable or its data is older than `FX_MAX_RATE_AGE`.
 
 ### `GET /v1/fx/quote?source_currency=USD&dest_currency=EUR&amount=100.00`
 Non-binding preview: `{ "dest_amount": "92.00", "rate": "…", "as_of": "…" }`.

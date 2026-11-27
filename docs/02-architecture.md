@@ -187,9 +187,11 @@ Seed migration: `USD` (enabled, 2), `EUR` (2), `GBP` (2), `JPY` (0), `KWD` (3), 
 POST /v1/transfers   (Idempotency-Key: k)
 
  0. Validate the request shape; parse amount strictly (minor units of source currency).
- 1. Fast path: SELECT idempotency_keys WHERE key = k.
+ 1. Fast path (transfers): SELECT idempotency_keys WHERE key = k.
       found & hash matches   → replay stored response (HTTP status + body).
       found & hash differs   → 409 idempotency_key_reused.
+      Deposits and withdrawals need no rate, so they go straight to step 3 (the claim in
+      step 4 gives the same answer).
  2. Read both accounts (no lock) to learn currencies.
     If currencies differ → fetch rate from fx.RateProvider  (OUTSIDE the DB transaction;
     never hold row locks while doing network I/O). Compute dest amount (half-even rounding).
@@ -268,28 +270,50 @@ package fx
 
 type Rate struct {
     Base, Quote string
-    Value       decimal.Decimal // 1 Base = Value Quote
+    Value       decimal.Decimal // 1 Base = Value Quote, at most 12 decimals
     Source      string          // "nbank-mock"
-    AsOf        time.Time
+    AsOf        time.Time       // when the bank published it
 }
 
-type RateProvider interface {
-    Rate(ctx context.Context, base, quote string) (Rate, error)
+// ledger.Rates: what the ledger needs; *fx.Provider implements it.
+type Rates interface {
+    Rate(ctx context.Context, base, quote string) (fx.Rate, error) // errors wrap fx.ErrUnavailable
 }
 ```
 
-- **Provider chain:** `CachingProvider(ttl) → NationalBankClient(HTTP)`. The HTTP client calls
-  `nbank-mock`, a tiny separate binary that serves rates the way a national bank feed would:
-  all currencies against one reference currency. Swapping in a real feed is a new client
-  behind the same interface, plus config.
-- **Cross rates:** the bank publishes `X/ref` rates. `EUR→JPY` is computed as `(JPY/ref) / (EUR/ref)`
-  and rounded to 12 dp. The derived rate and *both* inputs are recorded.
-- **Audit:** every fetched rate is inserted into `fx_rates`. The rate used is copied onto the transfer.
-- **Staleness:** a rate older than `FX_MAX_RATE_AGE` (default 24h) causes `503 fx_rate_unavailable`.
-- **Conversion:** `dest_minor = round_half_even(source_minor × rate × 10^(dest_exp − src_exp))`.
-  If the result is `0` (dust), the transfer is rejected with `422 amount_too_small`.
-- **Mock behaviour (configurable):** static rate table, optional ±jitter, optional injected
-  latency and error rate, so we can test timeouts and stale-rate paths.
+- **Feed.** A national bank publishes one table: units of each currency per 1 unit of a
+  reference currency. `fx.NationalBank` reads it over HTTP:
+  `GET /rates` returns `{"source":"nbank-mock","reference":"EUR","as_of":"…","rates":{"USD":"1.0870",…}}`.
+  `cmd/nbank-mock` serves exactly that. Swapping in a real bank means writing another
+  `fx.FeedSource`; nothing else changes.
+- **Cross rates.** `base→quote = rates[quote] / rates[base]` (the reference itself is 1), rounded
+  half-even to 12 decimals. The rounded rate is the one applied *and* the one stored on the
+  transfer, so a conversion can always be recomputed from history.
+- **Caching (`fx.Provider`).** One feed is cached for `FX_CACHE_TTL` (default 30s). Concurrent
+  lookups on a cold or expired cache trigger a single fetch. If a refresh fails, the previous feed
+  keeps being served while it is younger than `FX_MAX_RATE_AGE`, and the source is not retried
+  for 5 seconds, so an outage is not hammered.
+- **Fail closed.** No feed, a feed older than `FX_MAX_RATE_AGE` (default 24h), a currency
+  missing from the feed, or no `FX_PROVIDER_URL` at all → `503 fx_rate_unavailable`. The service
+  never guesses a rate. Same-currency transfers do not need a rate and keep working.
+- **Where the rate is fetched.** In the service, after the idempotency fast path and before the
+  database transaction (architecture step 2), so a replay never touches the feed and row locks are
+  never held across a network call. The account currencies are read without locking first; they
+  are immutable, so they are still true under the lock.
+- **Posting.** A conversion is four entries through the per-currency FX desk accounts
+  (`system_fx`), as shown in section 3.2. Like the external accounts they are never locked.
+- **Audit.** Every distinct feed publication (by `as_of`) is written to `fx_rates` as
+  reference→currency rows. This is best effort: a failure is logged and does not block transfers,
+  because the rate actually applied is stored on each transfer anyway.
+- **Conversion.** `dest_minor = round_half_even(source_minor × rate × 10^(dest_exp − src_exp))`.
+  If the result is `0` (dust, e.g. 0.001 KWD → JPY), the transfer is refused with
+  `422 amount_too_small` rather than making value disappear.
+- **Mock behaviour.** Static table (overridable with `NBANK_RATES`), optional jitter, latency and
+  random errors, plus admin endpoints to change rates, simulate an outage or publish stale data
+  (`make bank-outage`, `make bank-stale`, `make bank-restore`, `make bank-rates RATES=USD=1.2`).
+- **Enabling currencies.** Seeded currencies are USD, EUR, GBP, JPY, KWD, with only USD enabled by the
+  migration. `ENABLED_CURRENCIES` switches more on at startup (compose enables all five). A
+  brand-new currency is a row in `currencies` plus its two system accounts: data, not code.
 
 ## 7. Project layout
 

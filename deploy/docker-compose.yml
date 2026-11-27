@@ -1,4 +1,5 @@
 name: money-money
+# Host ports can be overridden, e.g. API_HOST_PORT=9080 PG_HOST_PORT=6543 NBANK_HOST_PORT=19090.
 services:
   postgres:
     image: postgres:17-alpine
@@ -6,7 +7,7 @@ services:
       POSTGRES_USER: money
       POSTGRES_PASSWORD: money
       POSTGRES_DB: money
-    ports: ["5433:5432"]
+    ports: ["${PG_HOST_PORT:-5433}:5432"]
     volumes: ["pgdata:/var/lib/postgresql/data"]
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U money -d money"]
@@ -14,15 +15,32 @@ services:
       timeout: 3s
       retries: 20
 
-  api:
+  # Mock national bank rate feed. Break it on purpose to see the service fail closed
+  # (make bank-outage / bank-stale / bank-restore, or curl localhost:${NBANK_HOST_PORT:-18090}/admin/...).
+  nbank-mock:
     build: { context: .., dockerfile: Dockerfile }
+    image: money-money:local
+    entrypoint: ["/nbank-mock"]
+    environment:
+      NBANK_ADDR: ":8090"
+      NBANK_REFERENCE: EUR
+      NBANK_JITTER: "0.001"
+    ports: ["${NBANK_HOST_PORT:-18090}:8090"]
+
+  api:
+    image: money-money:local
+    depends_on:
+      postgres: { condition: service_healthy }
+      nbank-mock: { condition: service_started }
     environment:
       DATABASE_URL: postgres://money:money@postgres:5432/money?sslmode=disable
       HTTP_ADDR: ":8080"
       LOG_LEVEL: info
-    ports: ["8080:8080"]
-    depends_on:
-      postgres: { condition: service_healthy }
+      FX_PROVIDER_URL: http://nbank-mock:8090
+      FX_CACHE_TTL: 30s
+      FX_MAX_RATE_AGE: 24h
+      ENABLED_CURRENCIES: USD,EUR,GBP,JPY,KWD
+    ports: ["${API_HOST_PORT:-8080}:8080"]
 
 volumes:
   pgdata:

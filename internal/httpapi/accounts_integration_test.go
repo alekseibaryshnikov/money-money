@@ -24,9 +24,10 @@ import (
 )
 
 type env struct {
-	t    *testing.T
-	pool *pgxpool.Pool
-	srv  *httptest.Server
+	t     *testing.T
+	pool  *pgxpool.Pool
+	srv   *httptest.Server
+	rates *testutil.FakeRates
 }
 
 func newEnv(t *testing.T) *env {
@@ -36,15 +37,16 @@ func newEnv(t *testing.T) *env {
 	if err := db.Migrate(context.Background(), migrations.FS); err != nil {
 		t.Fatal(err)
 	}
+	rates := testutil.NewFakeRates()
 	h := httpapi.NewHandler(httpapi.Deps{
 		Log:      slog.New(slog.NewTextHandler(io.Discard, nil)),
 		DB:       db,
 		Accounts: account.NewService(db.Accounts()),
-		Ledger:   ledger.NewService(db.Ledger(), db.Accounts()),
+		Ledger:   ledger.NewService(db.Ledger(), db.Accounts(), rates),
 	})
 	srv := httptest.NewServer(h)
 	t.Cleanup(srv.Close)
-	return &env{t: t, pool: pool, srv: srv}
+	return &env{t: t, pool: pool, srv: srv, rates: rates}
 }
 
 type resp struct {
@@ -459,6 +461,5 @@ func TestCurrencies(t *testing.T) {
 
 func TestLaterPhaseEndpointsReturn501(t *testing.T) {
 	e := newEnv(t)
-	e.do("GET", "/v1/fx/rates?base=USD&quote=EUR", nil).wantProblem(t, 501, "not_implemented")
 	e.do("GET", "/v1/transfers", nil).wantProblem(t, 501, "not_implemented")
 }

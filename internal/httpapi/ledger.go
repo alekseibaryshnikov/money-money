@@ -16,7 +16,7 @@ func legToAPI(l ledger.Leg) gen.TransferLeg {
 }
 
 func transferToAPI(t ledger.Transfer) gen.Transfer {
-	return gen.Transfer{
+	out := gen.Transfer{
 		Id:          t.ID,
 		Type:        gen.TransferType(t.Type),
 		Status:      "completed",
@@ -26,6 +26,10 @@ func transferToAPI(t ledger.Transfer) gen.Transfer {
 		Description: nullableString(t.Description),
 		CreatedAt:   t.CreatedAt.UTC(),
 	}
+	if t.FX != nil {
+		out.Fx = nullable.NewNullableWithValue(fxInfoToAPI(*t.FX))
+	}
+	return out
 }
 
 func (s *Server) CreateTransfer(ctx context.Context, req gen.CreateTransferRequestObject) (gen.CreateTransferResponseObject, error) {

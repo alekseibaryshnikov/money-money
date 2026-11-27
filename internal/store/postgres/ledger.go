@@ -8,12 +8,14 @@ import (
 	"fmt"
 	"sort"
 	"strconv"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/alekseibaryshnikov/money-money/internal/account"
+	"github.com/alekseibaryshnikov/money-money/internal/fx"
 	"github.com/alekseibaryshnikov/money-money/internal/idempotency"
 	"github.com/alekseibaryshnikov/money-money/internal/ledger"
 	"github.com/alekseibaryshnikov/money-money/internal/money"
@@ -62,7 +64,7 @@ func (s *LedgerStore) Execute(ctx context.Context, cmd ledger.Command, key idemp
 		// Resolve the outside-world account for deposits and withdrawals.
 		src, dst := cmd.Source, cmd.Dest
 		if src == uuid.Nil || dst == uuid.Nil {
-			ext, err := externalAccount(ctx, tx, cmd.Amount.Currency.Code)
+			ext, err := systemAccount(ctx, tx, "system_external", cmd.Amount.Currency.Code)
 			if err != nil {
 				return err
 			}
@@ -71,6 +73,20 @@ func (s *LedgerStore) Execute(ctx context.Context, cmd ledger.Command, key idemp
 			} else {
 				dst = ext
 			}
+		}
+
+		// A conversion also runs through the FX desk: one system account per currency.
+		var desk *ledger.FXDesk
+		if cmd.FX != nil {
+			deskIn, err := systemAccount(ctx, tx, "system_fx", cmd.Amount.Currency.Code)
+			if err != nil {
+				return err
+			}
+			deskOut, err := systemAccount(ctx, tx, "system_fx", cmd.FX.Dest.Currency.Code)
+			if err != nil {
+				return err
+			}
+			desk = &ledger.FXDesk{In: deskIn, Out: deskOut}
 		}
 
 		// 5. Lock the customer accounts in ascending id order. Every transaction uses the
@@ -83,7 +99,7 @@ func (s *LedgerStore) Execute(ctx context.Context, cmd ledger.Command, key idemp
 		dstState := states.get(dst, cmd)
 
 		// 6. Apply the rules to the locked state.
-		postings, err := ledger.Decide(cmd, srcState, dstState)
+		postings, err := ledger.Decide(cmd, srcState, dstState, desk)
 		var rej *ledger.Rejection
 		if errors.As(err, &rej) {
 			// A deterministic refusal: remember it against the key and commit that
@@ -98,7 +114,7 @@ func (s *LedgerStore) Execute(ctx context.Context, cmd ledger.Command, key idemp
 		// 7. Apply: balances (customer accounts only), then the transfer, then its entries.
 		balanceAfter := make(map[uuid.UUID]int64, 2)
 		for _, p := range postings {
-			if p.External {
+			if p.System {
 				continue
 			}
 			var bal int64
@@ -111,19 +127,31 @@ func (s *LedgerStore) Execute(ctx context.Context, cmd ledger.Command, key idemp
 			balanceAfter[p.AccountID] = bal
 		}
 
+		destAmount := cmd.Amount
 		t := ledger.Transfer{
 			ID:          cmd.ID,
 			Type:        cmd.Type,
 			Source:      ledger.Leg{AccountID: src, Amount: cmd.Amount},
-			Destination: ledger.Leg{AccountID: dst, Amount: cmd.Amount},
 			Description: cmd.Description,
 		}
+		var fxRate, fxSource *string
+		var fxAsOf *time.Time
+		if cmd.FX != nil {
+			destAmount = cmd.FX.Dest
+			info := cmd.FX.FXInfo
+			t.FX = &info
+			r, asOf := info.Rate.StringFixed(fx.RateScale), info.AsOf
+			fxRate, fxSource, fxAsOf = &r, &info.Source, &asOf
+		}
+		t.Destination = ledger.Leg{AccountID: dst, Amount: destAmount}
 		err = tx.QueryRow(ctx, `
 			INSERT INTO transfers (id, type, source_account, dest_account, source_amount, source_currency,
-			                       dest_amount, dest_currency, description, idempotency_key)
-			VALUES ($1, $2, $3, $4, $5, $6, $5, $6, $7, $8)
+			                       dest_amount, dest_currency, fx_rate, fx_rate_source, fx_rate_as_of,
+			                       description, idempotency_key)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::text::numeric, $10, $11, $12, $13)
 			RETURNING created_at`,
-			t.ID, string(t.Type), src, dst, cmd.Amount.Minor, cmd.Amount.Currency.Code, cmd.Description, key.Value,
+			t.ID, string(t.Type), src, dst, cmd.Amount.Minor, cmd.Amount.Currency.Code,
+			destAmount.Minor, destAmount.Currency.Code, fxRate, fxSource, fxAsOf, cmd.Description, key.Value,
 		).Scan(&t.CreatedAt)
 		if err != nil {
 			return fmt.Errorf("insert transfer: %w", err)
@@ -153,12 +181,14 @@ func finishStored(ctx context.Context, tx pgx.Tx, key string, code int, v stored
 	return finishKey(ctx, tx, key, code, body)
 }
 
-func externalAccount(ctx context.Context, tx pgx.Tx, currency string) (uuid.UUID, error) {
+// systemAccount returns the id of the per-currency system account of the given kind
+// ("system_external" = the outside world, "system_fx" = the FX desk).
+func systemAccount(ctx context.Context, tx pgx.Tx, kind, currency string) (uuid.UUID, error) {
 	var id uuid.UUID
 	err := tx.QueryRow(ctx,
-		`SELECT id FROM accounts WHERE kind = 'system_external' AND currency = $1`, currency).Scan(&id)
+		`SELECT id FROM accounts WHERE kind = $1 AND currency = $2`, kind, currency).Scan(&id)
 	if err != nil {
-		return uuid.Nil, fmt.Errorf("external account for %s: %w", currency, err)
+		return uuid.Nil, fmt.Errorf("%s account for %s: %w", kind, currency, err)
 	}
 	return id, nil
 }
@@ -172,7 +202,7 @@ func (l lockedAccounts) get(id uuid.UUID, cmd ledger.Command) ledger.AccountStat
 	if st, ok := l[id]; ok {
 		return st
 	}
-	return ledger.AccountState{ID: id, External: true, Currency: cmd.Amount.Currency, Status: account.StatusActive}
+	return ledger.AccountState{ID: id, System: true, Currency: cmd.Amount.Currency, Status: account.StatusActive}
 }
 
 // lockCustomerAccounts locks every customer account among ids, in ascending id order.
@@ -226,7 +256,7 @@ func insertEntries(ctx context.Context, tx pgx.Tx, transferID uuid.UUID, posting
 			q += ", "
 		}
 		var after *int64
-		if b, ok := balanceAfter[p.AccountID]; ok && !p.External {
+		if b, ok := balanceAfter[p.AccountID]; ok && !p.System {
 			after = &b
 		}
 		n := len(args)
@@ -237,4 +267,66 @@ func insertEntries(ctx context.Context, tx pgx.Tx, transferID uuid.UUID, posting
 		return fmt.Errorf("insert entries: %w", err)
 	}
 	return nil
+}
+
+// Replay implements ledger.Store.
+func (s *LedgerStore) Replay(ctx context.Context, key idempotency.Key) (ledger.Result, bool, error) {
+	var hash, body []byte
+	err := s.pool.QueryRow(ctx,
+		`SELECT request_hash, response_body FROM idempotency_keys WHERE key = $1`, key.Value).Scan(&hash, &body)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return ledger.Result{}, false, nil
+	}
+	if err != nil {
+		return ledger.Result{}, false, fmt.Errorf("read idempotency key: %w", err)
+	}
+	if !bytes.Equal(hash, key.Hash) {
+		return ledger.Result{}, true, idempotency.ErrKeyReused
+	}
+	var out stored
+	if body == nil || json.Unmarshal(body, &out) != nil {
+		return ledger.Result{}, false, nil // unreadable: let Execute sort it out under the claim
+	}
+	if out.Rejection != nil {
+		return ledger.Result{}, true, out.Rejection
+	}
+	if out.Transfer == nil {
+		return ledger.Result{}, false, nil
+	}
+	return ledger.Result{Transfer: *out.Transfer, Replayed: true}, true, nil
+}
+
+// AccountCurrencies implements ledger.Store.
+func (s *LedgerStore) AccountCurrencies(ctx context.Context, ids ...uuid.UUID) (map[uuid.UUID]money.Currency, error) {
+	rows, err := s.pool.Query(ctx, `
+		SELECT a.id, a.currency, c.minor_units
+		FROM accounts a JOIN currencies c ON c.code = a.currency
+		WHERE a.kind = 'customer' AND a.id = ANY($1)`, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := make(map[uuid.UUID]money.Currency, len(ids))
+	for rows.Next() {
+		var (
+			id   uuid.UUID
+			code string
+			exp  int16
+		)
+		if err := rows.Scan(&id, &code, &exp); err != nil {
+			return nil, err
+		}
+		if out[id], err = money.NewCurrency(code, uint8(exp)); err != nil {
+			return nil, err
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	for _, id := range ids {
+		if _, ok := out[id]; !ok {
+			return nil, fmt.Errorf("%w: %s", account.ErrNotFound, id)
+		}
+	}
+	return out, nil
 }

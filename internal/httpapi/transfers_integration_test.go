@@ -120,6 +120,8 @@ func TestTransferErrors(t *testing.T) {
 	e.enable("EUR")
 	a, b := id(e.create(map[string]any{"currency": "USD"})), id(e.create(map[string]any{"currency": "USD"}))
 	eur := id(e.create(map[string]any{"currency": "EUR"}))
+	e.do("POST", "/v1/deposits", map[string]any{"account_id": eur, "amount": "1.00", "currency": "USD"}, "Idempotency-Key", "k0").
+		wantProblem(t, 422, "currency_mismatch")
 	e.deposit(a, "50.00", "d").wantStatus(t, 201)
 	missing := "00000000-0000-7000-8000-000000000000"
 
@@ -131,7 +133,6 @@ func TestTransferErrors(t *testing.T) {
 	e.send(a, b, "-5.00", "k6").wantProblem(t, 400, "invalid_amount")
 	e.send(a, b, "1.001", "k7").wantProblem(t, 400, "invalid_amount")
 	e.send(a, b, "ten", "k8").wantProblem(t, 400, "invalid_amount")
-	e.send(a, eur, "1.00", "k9").wantProblem(t, 501, "not_implemented") // cross-currency: phase 4
 
 	r := e.do("POST", "/v1/transfers", map[string]any{"source_account_id": a, "dest_account_id": b, "amount": "1.00", "currency": "EUR"}, "Idempotency-Key", "k10")
 	r.wantProblem(t, 422, "currency_mismatch")

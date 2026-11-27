@@ -29,6 +29,7 @@ type fixture struct {
 	pool     *pgxpool.Pool
 	accounts *account.Service
 	ledger   *ledger.Service
+	rates    *testutil.FakeRates
 }
 
 func newFixture(t *testing.T) *fixture {
@@ -38,11 +39,13 @@ func newFixture(t *testing.T) *fixture {
 	if err := db.Migrate(context.Background(), migrations.FS); err != nil {
 		t.Fatal(err)
 	}
+	rates := testutil.NewFakeRates()
 	return &fixture{
 		t:        t,
 		pool:     pool,
 		accounts: account.NewService(db.Accounts()),
-		ledger:   ledger.NewService(db.Ledger(), db.Accounts()),
+		ledger:   ledger.NewService(db.Ledger(), db.Accounts(), rates),
+		rates:    rates,
 	}
 }
 
@@ -462,12 +465,7 @@ func TestValidationErrors(t *testing.T) {
 	if _, err := f.ledger.Deposit(ctx, ledger.FundingInput{Account: eurA, Amount: "1.00", Currency: "USD", IdempotencyKey: key()}); !errors.Is(err, ledger.ErrCurrencyMismatch) {
 		t.Errorf("deposit in the wrong currency: %v", err)
 	}
-	// cross-currency arrives with phase 4
-	in = ledger.TransferInput{Source: usdA, Dest: eurA, Amount: "1.00", Currency: "USD", IdempotencyKey: key()}
-	if _, err := f.ledger.Transfer(ctx, in); !errors.Is(err, ledger.ErrCrossCurrency) {
-		t.Errorf("cross-currency: %v", err)
-	}
-
+	in.IdempotencyKey = key() // (a fresh key for the check below)
 	// none of the above may have moved money or consumed an idempotency key
 	if got := testutil.Count(t, f.pool, `SELECT count(*) FROM transfers WHERE type = 'transfer'`); got != 0 {
 		t.Errorf("%d transfers created by invalid requests", got)

@@ -1,7 +1,9 @@
-.PHONY: build test lint fmt up down run tidy generate
+COMPOSE := docker compose -f deploy/docker-compose.yml
+
+.PHONY: build test lint fmt up down run tidy generate bank-outage bank-stale bank-restore bank-rates
 
 build:
-	go build -o bin/api ./cmd/api
+	go build -o bin/ ./cmd/...
 
 test:
 	go test -race -count=1 ./...
@@ -15,14 +17,28 @@ fmt:
 tidy:
 	go mod tidy
 
+generate:
+	go generate ./...
+
 up:
-	docker compose -f deploy/docker-compose.yml up -d --build
+	$(COMPOSE) up -d --build
 
 down:
-	docker compose -f deploy/docker-compose.yml down
+	$(COMPOSE) down
 
 run:
 	go run ./cmd/api
 
-generate:
-	go generate ./...
+# Make the mock national bank misbehave, to watch cross-currency transfers fail closed.
+bank-outage:
+	$(COMPOSE) exec nbank-mock /nbank-mock ctl outage on
+
+bank-stale:
+	$(COMPOSE) exec nbank-mock /nbank-mock ctl stale -48h
+
+bank-restore:
+	$(COMPOSE) exec nbank-mock /nbank-mock ctl restore
+
+# usage: make bank-rates RATES=USD=1.20,JPY=150
+bank-rates:
+	$(COMPOSE) exec nbank-mock /nbank-mock ctl rates $(RATES)

@@ -80,9 +80,3 @@ func (s *Server) ListTransfers(context.Context, gen.ListTransfersRequestObject) 
 func (s *Server) GetTransfer(context.Context, gen.GetTransferRequestObject) (gen.GetTransferResponseObject, error) {
 	return nil, errNotImplemented
 }
-func (s *Server) GetFxRate(context.Context, gen.GetFxRateRequestObject) (gen.GetFxRateResponseObject, error) {
-	return nil, errNotImplemented
-}
-func (s *Server) GetFxQuote(context.Context, gen.GetFxQuoteRequestObject) (gen.GetFxQuoteResponseObject, error) {
-	return nil, errNotImplemented
-}

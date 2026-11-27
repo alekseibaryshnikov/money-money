@@ -7,6 +7,7 @@ import (
 	"net/http"
 
 	"github.com/alekseibaryshnikov/money-money/internal/account"
+	"github.com/alekseibaryshnikov/money-money/internal/fx"
 	"github.com/alekseibaryshnikov/money-money/internal/httpapi/gen"
 	"github.com/alekseibaryshnikov/money-money/internal/idempotency"
 	"github.com/alekseibaryshnikov/money-money/internal/ledger"
@@ -61,8 +62,10 @@ func classify(err error) *problem {
 		return &problem{http.StatusUnprocessableEntity, gen.SameAccount, "Same account", err.Error()}
 	case errors.Is(err, ledger.ErrCurrencyMismatch):
 		return &problem{http.StatusUnprocessableEntity, gen.CurrencyMismatch, "Currency mismatch", err.Error()}
-	case errors.Is(err, ledger.ErrCrossCurrency):
-		return &problem{http.StatusNotImplemented, gen.NotImplemented, "Not implemented", err.Error()}
+	case errors.Is(err, ledger.ErrAmountTooSmall):
+		return &problem{http.StatusUnprocessableEntity, gen.AmountTooSmall, "Amount too small", err.Error()}
+	case errors.Is(err, fx.ErrUnavailable):
+		return &problem{http.StatusServiceUnavailable, gen.FxRateUnavailable, "Exchange rate unavailable", err.Error()}
 	case errors.Is(err, money.ErrInvalidAmount), errors.Is(err, money.ErrOverflow):
 		return &problem{http.StatusBadRequest, gen.InvalidAmount, "Invalid amount", err.Error()}
 	case errors.Is(err, account.ErrValidation):
