@@ -1,0 +1,569 @@
+openapi: 3.0.3
+info:
+  title: money-money account service
+  version: 0.1.0
+  description: |
+    Stores bank accounts (balance and transaction history only; no personal data) and
+    moves money between them. Transfers are atomic and idempotent.
+
+    **Amounts** are decimal strings in major units (e.g. `"100.50"`). Floats are never accepted.
+    **Currencies** are ISO 4217 codes. **IDs** are UUIDs. **Timestamps** are RFC 3339 UTC.
+servers:
+  - url: http://localhost:8080
+tags:
+  - { name: accounts }
+  - { name: money, description: Transfers, deposits and withdrawals }
+  - { name: history }
+  - { name: fx }
+  - { name: ops }
+
+paths:
+  /v1/currencies:
+    get:
+      tags: [fx]
+      operationId: listCurrencies
+      summary: Enabled currencies
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items: { type: array, items: { $ref: '#/components/schemas/Currency' } }
+
+  /v1/accounts:
+    post:
+      tags: [accounts]
+      operationId: createAccount
+      summary: Create an account (balance starts at 0)
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKeyOptional'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreateAccountRequest' }
+      responses:
+        '201':
+          description: Created
+          headers:
+            ETag: { $ref: '#/components/headers/ETag' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Account' }
+        '400': { $ref: '#/components/responses/Problem' }
+        '409': { $ref: '#/components/responses/Problem' }
+    get:
+      tags: [accounts]
+      operationId: listAccounts
+      summary: List customer accounts
+      parameters:
+        - { name: currency, in: query, schema: { $ref: '#/components/schemas/CurrencyCode' } }
+        - { name: status, in: query, schema: { $ref: '#/components/schemas/AccountStatus' } }
+        - { name: owner_ref, in: query, schema: { type: string, maxLength: 128 } }
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AccountPage' }
+        '400': { $ref: '#/components/responses/Problem' }
+
+  /v1/accounts/{id}:
+    parameters:
+      - $ref: '#/components/parameters/AccountId'
+    get:
+      tags: [accounts]
+      operationId: getAccount
+      summary: Get an account
+      responses:
+        '200':
+          description: OK
+          headers:
+            ETag: { $ref: '#/components/headers/ETag' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Account' }
+        '404': { $ref: '#/components/responses/Problem' }
+    patch:
+      tags: [accounts]
+      operationId: updateAccount
+      summary: Update label, owner_ref or status (active/frozen)
+      description: Requires `If-Match` with the account version. Closing is done with DELETE.
+      parameters:
+        - name: If-Match
+          in: header
+          required: true
+          schema: { type: string }
+          description: The account `version` (as returned in ETag).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/UpdateAccountRequest' }
+      responses:
+        '200':
+          description: OK
+          headers:
+            ETag: { $ref: '#/components/headers/ETag' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Account' }
+        '400': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '409': { $ref: '#/components/responses/Problem' }
+        '422': { $ref: '#/components/responses/Problem' }
+    delete:
+      tags: [accounts]
+      operationId: closeAccount
+      summary: Close an account (only at zero balance; idempotent)
+      responses:
+        '204': { description: Closed }
+        '404': { $ref: '#/components/responses/Problem' }
+        '409': { $ref: '#/components/responses/Problem' }
+
+  /v1/accounts/{id}/entries:
+    parameters:
+      - $ref: '#/components/parameters/AccountId'
+    get:
+      tags: [history]
+      operationId: listAccountEntries
+      summary: Transaction history of an account (newest first)
+      parameters:
+        - { name: from, in: query, schema: { type: string, format: date-time } }
+        - { name: to, in: query, schema: { type: string, format: date-time } }
+        - { name: type, in: query, schema: { $ref: '#/components/schemas/TransferType' } }
+        - { name: direction, in: query, schema: { $ref: '#/components/schemas/Direction' } }
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/EntryPage' }
+        '400': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+
+  /v1/transfers:
+    post:
+      tags: [money]
+      operationId: createTransfer
+      summary: Transfer money between two accounts (converted automatically across currencies)
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreateTransferRequest' }
+      responses:
+        '200': { $ref: '#/components/responses/TransferReplay' }
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Transfer' }
+        '400': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '409': { $ref: '#/components/responses/Problem' }
+        '422': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Problem' }
+    get:
+      tags: [history]
+      operationId: listTransfers
+      summary: Transfer feed (newest first)
+      parameters:
+        - { name: account_id, in: query, schema: { type: string, format: uuid } }
+        - { name: type, in: query, schema: { $ref: '#/components/schemas/TransferType' } }
+        - { name: from, in: query, schema: { type: string, format: date-time } }
+        - { name: to, in: query, schema: { type: string, format: date-time } }
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TransferPage' }
+        '400': { $ref: '#/components/responses/Problem' }
+
+  /v1/transfers/{id}:
+    get:
+      tags: [history]
+      operationId: getTransfer
+      summary: Get a transfer
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Transfer' }
+        '404': { $ref: '#/components/responses/Problem' }
+
+  /v1/deposits:
+    post:
+      tags: [money]
+      operationId: createDeposit
+      summary: Add money to an account from outside the system
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/FundingRequest' }
+      responses:
+        '200': { $ref: '#/components/responses/TransferReplay' }
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Transfer' }
+        '400': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '409': { $ref: '#/components/responses/Problem' }
+        '422': { $ref: '#/components/responses/Problem' }
+
+  /v1/withdrawals:
+    post:
+      tags: [money]
+      operationId: createWithdrawal
+      summary: Remove money from an account to outside the system
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/FundingRequest' }
+      responses:
+        '200': { $ref: '#/components/responses/TransferReplay' }
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Transfer' }
+        '400': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '409': { $ref: '#/components/responses/Problem' }
+        '422': { $ref: '#/components/responses/Problem' }
+
+  /v1/fx/rates:
+    get:
+      tags: [fx]
+      operationId: getFxRate
+      summary: Current exchange rate from the rate provider
+      parameters:
+        - { name: base, in: query, required: true, schema: { $ref: '#/components/schemas/CurrencyCode' } }
+        - { name: quote, in: query, required: true, schema: { $ref: '#/components/schemas/CurrencyCode' } }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/FxRate' }
+        '400': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Problem' }
+
+  /v1/fx/quote:
+    get:
+      tags: [fx]
+      operationId: getFxQuote
+      summary: Non-binding conversion preview
+      parameters:
+        - { name: source_currency, in: query, required: true, schema: { $ref: '#/components/schemas/CurrencyCode' } }
+        - { name: dest_currency, in: query, required: true, schema: { $ref: '#/components/schemas/CurrencyCode' } }
+        - { name: amount, in: query, required: true, schema: { $ref: '#/components/schemas/Money' } }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/FxQuote' }
+        '400': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Problem' }
+
+  /healthz:
+    get:
+      tags: [ops]
+      operationId: healthz
+      summary: Liveness
+      responses:
+        '200': { description: OK }
+  /readyz:
+    get:
+      tags: [ops]
+      operationId: readyz
+      summary: Readiness (database reachable)
+      responses:
+        '200': { description: Ready }
+        '503': { description: Not ready }
+
+components:
+  parameters:
+    AccountId:
+      name: id
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      schema: { type: string, minLength: 1, maxLength: 255 }
+      description: Client-generated unique key (a UUID is recommended). Retries with the same key and body return the original result.
+    IdempotencyKeyOptional:
+      name: Idempotency-Key
+      in: header
+      required: false
+      schema: { type: string, minLength: 1, maxLength: 255 }
+    Limit:
+      name: limit
+      in: query
+      schema: { type: integer, minimum: 1, maximum: 200, default: 50 }
+    Cursor:
+      name: cursor
+      in: query
+      schema: { type: string, maxLength: 512 }
+      description: Opaque cursor from a previous response's `next_cursor`.
+
+  headers:
+    ETag:
+      description: Account version, to be sent back in `If-Match`.
+      schema: { type: string }
+
+  responses:
+    Problem:
+      description: Error (RFC 9457 problem details)
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    TransferReplay:
+      description: The request was already processed; the original result is returned. Nothing was moved again.
+      headers:
+        Idempotent-Replay:
+          schema: { type: string, enum: ['true'] }
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Transfer' }
+
+  schemas:
+    CurrencyCode:
+      type: string
+      pattern: '^[A-Z]{3}$'
+      example: USD
+    Money:
+      type: string
+      pattern: '^-?(0|[1-9][0-9]*)(\.[0-9]+)?$'
+      description: Decimal string in major units. The number of decimals must not exceed the currency's minor units.
+      example: '100.50'
+    AccountStatus:
+      type: string
+      enum: [active, frozen, closed]
+    TransferType:
+      type: string
+      enum: [transfer, deposit, withdrawal]
+    Direction:
+      type: string
+      enum: [debit, credit]
+
+    Currency:
+      type: object
+      required: [code, minor_units]
+      properties:
+        code: { $ref: '#/components/schemas/CurrencyCode' }
+        minor_units: { type: integer, minimum: 0, maximum: 4 }
+
+    Account:
+      type: object
+      required: [id, currency, balance, status, version, created_at, updated_at]
+      properties:
+        id: { type: string, format: uuid }
+        currency: { $ref: '#/components/schemas/CurrencyCode' }
+        balance: { $ref: '#/components/schemas/Money' }
+        status: { $ref: '#/components/schemas/AccountStatus' }
+        label: { type: string, nullable: true }
+        owner_ref:
+          type: string
+          nullable: true
+          description: Opaque reference owned by the calling system. Must not contain personal data.
+        version: { type: integer, format: int64 }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+        closed_at: { type: string, format: date-time, nullable: true }
+
+    CreateAccountRequest:
+      type: object
+      required: [currency]
+      additionalProperties: false
+      properties:
+        currency: { $ref: '#/components/schemas/CurrencyCode' }
+        label: { type: string, maxLength: 128 }
+        owner_ref: { type: string, maxLength: 128 }
+
+    UpdateAccountRequest:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      properties:
+        label: { type: string, maxLength: 128, nullable: true }
+        owner_ref: { type: string, maxLength: 128, nullable: true }
+        status:
+          type: string
+          enum: [active, frozen]
+
+    AccountPage:
+      type: object
+      required: [items]
+      properties:
+        items: { type: array, items: { $ref: '#/components/schemas/Account' } }
+        next_cursor: { type: string, nullable: true }
+
+    CreateTransferRequest:
+      type: object
+      required: [source_account_id, dest_account_id, amount, currency]
+      additionalProperties: false
+      properties:
+        source_account_id: { type: string, format: uuid }
+        dest_account_id: { type: string, format: uuid }
+        amount: { $ref: '#/components/schemas/Money' }
+        currency:
+          $ref: '#/components/schemas/CurrencyCode'
+        description: { type: string, maxLength: 255 }
+      description: '`currency` must equal the source account currency; the amount is debited from the source in that currency.'
+
+    FundingRequest:
+      type: object
+      required: [account_id, amount, currency]
+      additionalProperties: false
+      properties:
+        account_id: { type: string, format: uuid }
+        amount: { $ref: '#/components/schemas/Money' }
+        currency: { $ref: '#/components/schemas/CurrencyCode' }
+        description: { type: string, maxLength: 255 }
+
+    TransferLeg:
+      type: object
+      required: [account_id, amount, currency]
+      properties:
+        account_id: { type: string, format: uuid }
+        amount: { $ref: '#/components/schemas/Money' }
+        currency: { $ref: '#/components/schemas/CurrencyCode' }
+
+    FxInfo:
+      type: object
+      required: [rate, base, quote, source, as_of]
+      properties:
+        rate: { type: string, description: 'Decimal string; 1 base = rate quote.', example: '0.920000000000' }
+        base: { $ref: '#/components/schemas/CurrencyCode' }
+        quote: { $ref: '#/components/schemas/CurrencyCode' }
+        source: { type: string, example: nbank-mock }
+        as_of: { type: string, format: date-time }
+
+    Transfer:
+      type: object
+      required: [id, type, status, source, destination, created_at]
+      properties:
+        id: { type: string, format: uuid }
+        type: { $ref: '#/components/schemas/TransferType' }
+        status: { type: string, enum: [completed] }
+        source: { $ref: '#/components/schemas/TransferLeg' }
+        destination: { $ref: '#/components/schemas/TransferLeg' }
+        fx:
+          nullable: true
+          allOf: [ { $ref: '#/components/schemas/FxInfo' } ]
+        description: { type: string, nullable: true }
+        created_at: { type: string, format: date-time }
+
+    TransferPage:
+      type: object
+      required: [items]
+      properties:
+        items: { type: array, items: { $ref: '#/components/schemas/Transfer' } }
+        next_cursor: { type: string, nullable: true }
+
+    Entry:
+      type: object
+      required: [entry_id, transfer_id, type, direction, amount, currency, balance_after, created_at]
+      properties:
+        entry_id: { type: string }
+        transfer_id: { type: string, format: uuid }
+        type: { $ref: '#/components/schemas/TransferType' }
+        direction: { $ref: '#/components/schemas/Direction' }
+        amount: { $ref: '#/components/schemas/Money' }
+        currency: { $ref: '#/components/schemas/CurrencyCode' }
+        balance_after: { $ref: '#/components/schemas/Money' }
+        counterparty_account_id: { type: string, format: uuid, nullable: true }
+        fx:
+          nullable: true
+          type: object
+          required: [rate, converted_amount, converted_currency]
+          properties:
+            rate: { type: string }
+            converted_amount: { $ref: '#/components/schemas/Money' }
+            converted_currency: { $ref: '#/components/schemas/CurrencyCode' }
+        description: { type: string, nullable: true }
+        created_at: { type: string, format: date-time }
+
+    EntryPage:
+      type: object
+      required: [items]
+      properties:
+        items: { type: array, items: { $ref: '#/components/schemas/Entry' } }
+        next_cursor: { type: string, nullable: true }
+
+    FxRate:
+      type: object
+      required: [base, quote, rate, source, as_of]
+      properties:
+        base: { $ref: '#/components/schemas/CurrencyCode' }
+        quote: { $ref: '#/components/schemas/CurrencyCode' }
+        rate: { type: string }
+        source: { type: string }
+        as_of: { type: string, format: date-time }
+
+    FxQuote:
+      type: object
+      required: [source_amount, source_currency, dest_amount, dest_currency, rate, as_of]
+      properties:
+        source_amount: { $ref: '#/components/schemas/Money' }
+        source_currency: { $ref: '#/components/schemas/CurrencyCode' }
+        dest_amount: { $ref: '#/components/schemas/Money' }
+        dest_currency: { $ref: '#/components/schemas/CurrencyCode' }
+        rate: { type: string }
+        as_of: { type: string, format: date-time }
+
+    Problem:
+      type: object
+      required: [type, title, status, code]
+      properties:
+        type: { type: string, example: 'https://money-money/errors/insufficient_funds' }
+        title: { type: string }
+        status: { type: integer }
+        code:
+          type: string
+          enum:
+            - validation_failed
+            - invalid_amount
+            - unsupported_currency
+            - account_not_found
+            - idempotency_key_reused
+            - version_conflict
+            - account_not_empty
+            - insufficient_funds
+            - account_not_active
+            - amount_too_small
+            - same_account
+            - invalid_status_transition
+            - fx_rate_unavailable
+            - internal_error
+        detail: { type: string }
+        request_id: { type: string }

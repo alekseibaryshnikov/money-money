@@ -26,7 +26,7 @@ because correctness matters more than read latency here.
 |---------|--------|-----|
 | Language | Go 1.26 | Requested |
 | HTTP router | `go-chi/chi/v5` | Small, idiomatic, `net/http` compatible |
-| API contract | OpenAPI 3.1 (`api/openapi.yaml`), spec-first | One contract for Go server stubs (`oapi-codegen`) and the TS client (`openapi-typescript`) |
+| API contract | OpenAPI 3.0.3 (`api/openapi.yaml`), spec-first | One contract for Go strict-server stubs (`oapi-codegen`, run via `go tool`) and the TS client (`openapi-typescript`). 3.0 rather than 3.1 because oapi-codegen's 3.1 support is incomplete. |
 | DB driver | `jackc/pgx/v5` (pgxpool) | Fastest native driver. Good error codes for retry logic. |
 | Queries | `sqlc` | Type-safe SQL, no ORM magic around money |
 | Migrations | `pressly/goose` | Plain SQL files, embeddable |
@@ -153,8 +153,8 @@ CREATE INDEX entries_transfer        ON entries (transfer_id);
 CREATE TABLE idempotency_keys (
   key            TEXT        PRIMARY KEY,      -- later: (client_id, key)
   request_hash   BYTEA       NOT NULL,         -- SHA-256 of canonical request body + route
-  response_code  SMALLINT    NOT NULL,
-  response_body  JSONB       NOT NULL,
+  response_code  SMALLINT,                     -- NULL until the request finishes
+  response_body  JSONB,
   transfer_id    UUID        REFERENCES transfers(id),
   created_at     TIMESTAMPTZ NOT NULL DEFAULT now()
 );
@@ -169,6 +169,8 @@ CREATE TABLE fx_rates (                        -- audit trail of every rate we f
   fetched_at TIMESTAMPTZ    NOT NULL DEFAULT now()
 );
 ```
+
+Beyond the sketch above, the migration (`migrations/00002_schema.sql`) adds composite foreign keys `(account_id, currency) -> accounts(id, currency)` on `entries` and `transfers`, so a row can never carry a currency different from its account's. A deferred constraint trigger on `entries` rejects, at COMMIT, any transfer whose entries do not sum to zero per currency.
 
 Immutability is enforced in the DB, not just by convention. A trigger on `entries` and
 `transfers` raises on `UPDATE` and `DELETE`, and the app's DB role is granted only

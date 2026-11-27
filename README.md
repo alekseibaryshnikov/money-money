@@ -6,14 +6,15 @@ cross-currency transfers are converted automatically. USD first, built to suppor
 
 **Stack:** Go, PostgreSQL, React (TypeScript).
 
-**Status:** Phase 0 (foundations) done. Next: Phase 1 (contract and money primitives).
+**Status:** Phases 0 (foundations) and 1 (contract, money primitives, schema) done. Next: Phase 2 (accounts CRUD).
 
 ## Quick start
 
 ```
 make up      # postgres (host port 5433) + api on :8080
 curl localhost:8080/readyz
-make test
+make test       # integration tests need Docker (testcontainers)
+make generate   # regenerate API stubs from api/openapi.yaml
 make down
 ```
 

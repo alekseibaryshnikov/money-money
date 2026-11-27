@@ -1,4 +1,4 @@
-.PHONY: build test lint fmt up down run tidy
+.PHONY: build test lint fmt up down run tidy generate
 
 build:
 	go build -o bin/api ./cmd/api
@@ -23,3 +23,6 @@ down:
 
 run:
 	go run ./cmd/api
+
+generate:
+	go generate ./...
