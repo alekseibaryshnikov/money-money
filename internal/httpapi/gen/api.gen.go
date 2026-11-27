@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/oapi-codegen/nullable"
 	"github.com/oapi-codegen/runtime"
 	openapi_types "github.com/oapi-codegen/runtime/types"
 )
@@ -168,26 +169,26 @@ type Account struct {
 	// Balance Decimal string in major units. The number of decimals must not exceed the currency's minor units.
 	//
 	// Example: 100.50
-	Balance   Money      `json:"balance"`
-	ClosedAt  *time.Time `json:"closed_at"`
-	CreatedAt time.Time  `json:"created_at"`
+	Balance   Money                        `json:"balance"`
+	ClosedAt  nullable.Nullable[time.Time] `json:"closed_at,omitempty"`
+	CreatedAt time.Time                    `json:"created_at"`
 
 	// Currency Example: USD
-	Currency CurrencyCode       `json:"currency"`
-	Id       openapi_types.UUID `json:"id"`
-	Label    *string            `json:"label"`
+	Currency CurrencyCode              `json:"currency"`
+	Id       openapi_types.UUID        `json:"id"`
+	Label    nullable.Nullable[string] `json:"label,omitempty"`
 
 	// OwnerRef Opaque reference owned by the calling system. Must not contain personal data.
-	OwnerRef  *string       `json:"owner_ref"`
-	Status    AccountStatus `json:"status"`
-	UpdatedAt time.Time     `json:"updated_at"`
-	Version   int64         `json:"version"`
+	OwnerRef  nullable.Nullable[string] `json:"owner_ref,omitempty"`
+	Status    AccountStatus             `json:"status"`
+	UpdatedAt time.Time                 `json:"updated_at"`
+	Version   int64                     `json:"version"`
 }
 
 // AccountPage defines model for AccountPage.
 type AccountPage struct {
-	Items      []Account `json:"items"`
-	NextCursor *string   `json:"next_cursor"`
+	Items      []Account                 `json:"items"`
+	NextCursor nullable.Nullable[string] `json:"next_cursor,omitempty"`
 }
 
 // AccountStatus defines model for AccountStatus.
@@ -238,16 +239,16 @@ type Entry struct {
 	// BalanceAfter Decimal string in major units. The number of decimals must not exceed the currency's minor units.
 	//
 	// Example: 100.50
-	BalanceAfter          Money               `json:"balance_after"`
-	CounterpartyAccountId *openapi_types.UUID `json:"counterparty_account_id"`
-	CreatedAt             time.Time           `json:"created_at"`
+	BalanceAfter          Money                                 `json:"balance_after"`
+	CounterpartyAccountId nullable.Nullable[openapi_types.UUID] `json:"counterparty_account_id,omitempty"`
+	CreatedAt             time.Time                             `json:"created_at"`
 
 	// Currency Example: USD
-	Currency    CurrencyCode `json:"currency"`
-	Description *string      `json:"description"`
-	Direction   Direction    `json:"direction"`
-	EntryId     string       `json:"entry_id"`
-	Fx          *struct {
+	Currency    CurrencyCode              `json:"currency"`
+	Description nullable.Nullable[string] `json:"description,omitempty"`
+	Direction   Direction                 `json:"direction"`
+	EntryId     string                    `json:"entry_id"`
+	Fx          nullable.Nullable[struct {
 		// ConvertedAmount Decimal string in major units. The number of decimals must not exceed the currency's minor units.
 		//
 		// Example: 100.50
@@ -256,15 +257,15 @@ type Entry struct {
 		// ConvertedCurrency Example: USD
 		ConvertedCurrency CurrencyCode `json:"converted_currency"`
 		Rate              string       `json:"rate"`
-	} `json:"fx"`
+	}] `json:"fx,omitempty"`
 	TransferId openapi_types.UUID `json:"transfer_id"`
 	Type       TransferType       `json:"type"`
 }
 
 // EntryPage defines model for EntryPage.
 type EntryPage struct {
-	Items      []Entry `json:"items"`
-	NextCursor *string `json:"next_cursor"`
+	Items      []Entry                   `json:"items"`
+	NextCursor nullable.Nullable[string] `json:"next_cursor,omitempty"`
 }
 
 // FundingRequest defines model for FundingRequest.
@@ -357,14 +358,14 @@ type ProblemCode string
 
 // Transfer defines model for Transfer.
 type Transfer struct {
-	CreatedAt   time.Time          `json:"created_at"`
-	Description *string            `json:"description"`
-	Destination TransferLeg        `json:"destination"`
-	Fx          *FxInfo            `json:"fx"`
-	Id          openapi_types.UUID `json:"id"`
-	Source      TransferLeg        `json:"source"`
-	Status      TransferStatus     `json:"status"`
-	Type        TransferType       `json:"type"`
+	CreatedAt   time.Time                 `json:"created_at"`
+	Description nullable.Nullable[string] `json:"description,omitempty"`
+	Destination TransferLeg               `json:"destination"`
+	Fx          nullable.Nullable[FxInfo] `json:"fx,omitempty"`
+	Id          openapi_types.UUID        `json:"id"`
+	Source      TransferLeg               `json:"source"`
+	Status      TransferStatus            `json:"status"`
+	Type        TransferType              `json:"type"`
 }
 
 // TransferStatus defines model for Transfer.Status.
@@ -385,8 +386,8 @@ type TransferLeg struct {
 
 // TransferPage defines model for TransferPage.
 type TransferPage struct {
-	Items      []Transfer `json:"items"`
-	NextCursor *string    `json:"next_cursor"`
+	Items      []Transfer                `json:"items"`
+	NextCursor nullable.Nullable[string] `json:"next_cursor,omitempty"`
 }
 
 // TransferType defines model for TransferType.
@@ -394,8 +395,8 @@ type TransferType string
 
 // UpdateAccountRequest defines model for UpdateAccountRequest.
 type UpdateAccountRequest struct {
-	Label    *string                     `json:"label"`
-	OwnerRef *string                     `json:"owner_ref"`
+	Label    nullable.Nullable[string]   `json:"label,omitempty"`
+	OwnerRef nullable.Nullable[string]   `json:"owner_ref,omitempty"`
 	Status   *UpdateAccountRequestStatus `json:"status,omitempty"`
 }
 

@@ -11,6 +11,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/alekseibaryshnikov/money-money/internal/account"
 	"github.com/alekseibaryshnikov/money-money/internal/config"
 	"github.com/alekseibaryshnikov/money-money/internal/httpapi"
 	"github.com/alekseibaryshnikov/money-money/internal/store/postgres"
@@ -52,7 +53,7 @@ func run() error {
 
 	srv := &http.Server{
 		Addr:              cfg.HTTPAddr,
-		Handler:           httpapi.NewHandler(log, db),
+		Handler:           httpapi.NewHandler(httpapi.Deps{Log: log, DB: db, Accounts: account.NewService(db.Accounts())}),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       15 * time.Second,
 		WriteTimeout:      30 * time.Second,

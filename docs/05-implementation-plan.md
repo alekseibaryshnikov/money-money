@@ -19,11 +19,12 @@ Phases are ordered so each one ends with something that runs and is tested. Mone
 
 **Done when:** `money` has table-driven and fuzz tests (parse/format round-trip, overflow, 0/2/3-decimal currencies); the migration applies and rolls back.
 
-## Phase 2: Accounts CRUD
+## Phase 2: Accounts CRUD (done)
 
 - `account.Service` and the Postgres store. Status transition rules. Optimistic locking with `version`.
 - Handlers for `POST/GET/PATCH/DELETE /accounts`, `/currencies`.
 - Integration tests on testcontainers Postgres.
+- Also delivered here: idempotent `POST /accounts` via the shared `idempotency` package (reused by phase 3), and 501 stubs for the endpoints of later phases.
 
 **Done when:** all CRUD rules in requirements §3.1 and §4 are covered by tests, including an invalid transition and closing a non-empty account.
 
